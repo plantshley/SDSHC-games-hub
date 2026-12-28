@@ -531,17 +531,17 @@ code {
   .col { gap: 7px; }
   /* Dark, explicit border so each card reads as a distinct box on paper —
      light hairlines drop out in the print render. */
-  .card { padding: 5px 11px; border: 1.5px solid #b1b1b1; }
-  .card > h2 { margin-bottom: 5px; font-size: 0.6rem; }
+  .card { padding: 4px 11px 6px; border: 1.5px solid #b1b1b1; }
+  .card > h2 { margin-bottom: 4px; font-size: 0.6rem; }
   /* The event-shape reference table is the tallest single block on page 1;
      keep it a touch more compact than the prose so the whole flow (1–5)
      stays on one printed page. */
   table.shape { font-size: 7.5pt; }
   table.shape thead th { padding-bottom: 5px; border-bottom-color: #999; }
-  table.shape tbody td { padding: 4px 8px 4px 9px; line-height: 1.22; border-bottom-color: #999; }
+  table.shape tbody td { padding: 3px 8px 3px 9px; line-height: 1.22; border-bottom-color: #999; }
   .masthead { padding-bottom: 6px; padding-right: 0; }
   .masthead-links { display: none; }
-  ol.steps { gap: 5px; }
+  ol.steps { gap: 3px; }
   .card > p.intro { font-size: 8.5pt; }
   ol.steps li { padding-left: 27px; }
   ol.steps li::before { width: 18px; height: 18px; font-size: 0.54rem; }
@@ -553,8 +553,8 @@ code {
   .qref { gap: 0 16px; }
   /* Troubleshooting + quick reference print as a second page. */
   .page-2 { break-before: page; }
-  tbody td { padding: 6px 8px 6px 9px; border-bottom-color: #999; }
-  thead th { padding-bottom: 6px; border-bottom-color: #999; }
+  tbody td { padding: 3.5px 8px 3.5px 9px; border-bottom-color: #999; }
+  thead th { padding-bottom: 4px; border-bottom-color: #999; }
   /* Keep the shaded label column visible on paper — the print :root resets
      --adv-bg to white, so restate the screen tint explicitly.
      print-color-adjust: exact (inherited from body) forces it to render even
@@ -562,9 +562,9 @@ code {
   td.lead { background: #e8edf3; }
   /* Match the troubleshooting (symptom) table's label column to the
      quick-reference lead width so the two page-2 tables line up. */
-  .page-2 td.lead { width: 195px; }
+  .page-2 td.lead { width: 260px; }
   /* Quick reference stacks its two tables in print (single column below
-     820px). The first table's last row ("Rename onto existing name") drops
+     820px). The first table's last row drops
      its bottom border via tbody tr:last-child, leaving no divider at the
      seam — restore it so the two halves read as one continuous table. */
   .qref table:first-of-type tbody tr:last-child td { border-bottom: 1px solid #999; }
@@ -618,20 +618,21 @@ code {
           <tr><td class="lead">A &ldquo;team&rdquo; is</td><td>Each school</td><td>Each small group</td><td>The whole school</td></tr>
           <tr><td class="lead">A &ldquo;player&rdquo; is</td><td colspan="3">An individual student (use their name), or a group of students (use the group/team name or a representative&rsquo;s name)</td></tr>
           <tr><td class="lead">How many teams</td><td>2&ndash;10+</td><td>2&ndash;8</td><td>1</td></tr>
+          <tr><td class="lead">Set a school</td><td>Yes, each team&rsquo;s own school</td><td>Yes, the same one for every group</td><td>Yes</td></tr>
           <tr><td class="lead">Approve for event</td><td>Yes, each school</td><td>Yes, each group</td><td>Yes</td></tr>
-          <tr><td class="lead">Approve statewide</td><td>Yes, each school</td><td><strong>No</strong></td><td>Yes</td></tr>
-          <tr><td class="lead">After the event</td><td>Nothing</td><td>Merge groups into the school</td><td>Nothing</td></tr>
+          <tr><td class="lead">Approve statewide</td><td>Yes, each school</td><td>Yes, each group</td><td>Yes</td></tr>
+          <tr><td class="lead">After the event</td><td>Nothing</td><td>Nothing (merging is optional)</td><td>Nothing</td></tr>
         </tbody>
       </table>
     </div>
     <p class="note">
-      Two approvals, two buttons: <span class="pill event">Approve for event</span> puts a team on the <strong>event board</strong> &amp; the game dropdown; <span class="pill state">Approve statewide</span> puts it on the <strong>All-Time board</strong>.
+      Two approvals, two buttons: <span class="pill event">Approve for event</span> puts a team on the <strong>event board</strong> &amp; the game dropdown; <span class="pill state">Approve statewide</span> puts it on the <strong>All-Time board</strong>. A team counts toward a school once its <strong>school</strong> is set and approved.
     </p>
   </section>
 
   <section class="card">
     <h2>2 - Let Ashley know <span class="when">a few days ahead</span></h2>
-    <p class="intro">Before you prep anything, tell Ashley the event is coming so she can register &amp; schedule it ahead of time: <strong>event name, date &amp; time, school(s), and event shape.</strong> You can also set the event up and [optional] pre-create teams yourself in Admin.</p>
+    <p class="intro">Before you prep anything, tell Ashley the event is coming so she can register &amp; schedule it ahead of time: <strong>event name, date &amp; time, sessions (if the day is split up), school(s), and event shape.</strong> You can also set the event up and [optional] pre-create teams yourself in Admin.</p>
   </section>
 
   <div class="columns">
@@ -644,7 +645,7 @@ code {
         <ol class="steps">
           <li><strong>Install the app.</strong> Open the site in Edge or Chrome, click <strong>Install</strong> in the address bar. Use the shortcut after this, not a browser tab. Only do this once per device, NOT per event.</li>
           <li><strong>Cache for offline.</strong> Admin &rarr; Offline readiness &rarr; <strong>Cache for offline</strong>. Wait for <strong>&ldquo;&check; All assets cached&rdquo;</strong>. Redo after every app update. <strong>IMPORTANT:</strong> if the browser offers to save the admin password, click <strong>Never</strong> &mdash; a saved password lets a student click straight into Admin.</li>
-          <li><strong>[Optional] Pre-create the schools/teams.</strong> Admin &rarr; Events &rarr; Manage Teams. Now students just pick it from a dropdown.</li>
+          <li><strong>[Optional] Pre-create the schools/teams.</strong> Admin &rarr; <strong>Schools</strong> &rarr; add each school. Then Admin &rarr; Events &rarr; <strong>Manage Teams</strong> &rarr; add each team with its school set. Now students just pick it from a dropdown.</li>
           <li><strong>Warm the leaderboard.</strong> Tap the trophy once while online. Seeing real teams and any existing scores proves the cache filled.</li>
         </ol>
       </section>
@@ -653,8 +654,9 @@ code {
         <h2>4 - Run the event <span class="when">offline is fine</span></h2>
         <ol class="steps">
           <li><strong>Confirm the event is open.</strong> Every prepped device <strong>joins the open event automatically</strong>, so opening <strong>Advanced Mode</strong> should show <strong>&ldquo;How do you want to play?&rdquo;</strong> naming your event (or <strong>&ldquo;Which event?&rdquo;</strong> listing multiple open). A <strong>scheduled</strong> event opens itself at its start time; to open one early: Admin &rarr; Events &rarr; <strong>Open now</strong>. </li>
-          <li><strong>Advanced Mode</strong> &rarr; students pick <strong>Team Play</strong> (competitive) or <strong>Casual Play</strong> (general event, nothing tracked). Then enter teams on the <strong>roster screen</strong> (if not pre-made), and pick a game.</li>
+          <li><strong>Advanced Mode</strong> &rarr; students pick <strong>Team Play</strong> (competitive) or <strong>Casual Play</strong> (general event, nothing tracked). Then enter teams and their schools on the <strong>roster screen</strong> (if not pre-made), and pick a game. <strong>Approve</strong> typed teams in Admin, once per session, so they show on the leaderboard.</li>
           <li><strong>Up to 4 players per device</strong>, per game. Players on one device can be on <em>different</em> teams. A &ldquo;player&rdquo; can be a whole <em>group</em> &mdash; they pick their team, put the group or representative's name in the name field, and play.  Go over the <strong>game rules</strong> via the (?) buttons before playing.</li>
+          <li><strong>No event open?</strong> Students can pick <strong>Earn Points for Your School</strong>, choose their school, and play. Points go to the school&rsquo;s All-Time total.</li>
         </ol>
       </section>
 
@@ -704,9 +706,10 @@ code {
     <h2>5 - Back home (online)<span class="when">(feel free to leave steps 2-4 for Ashley)</span></h2>
     <ol class="steps">
       <li><strong>Open the app on Wi-Fi and leave it open 1&ndash;2 minutes.</strong> This is when queued scores flush to the cloud.</li>
-      <li><strong>Merge duplicate schools:</strong> Admin &rarr; All teams &rarr; <strong>Rename</strong> one to exactly match the other.</li>
+      <li><strong>Merge duplicate teams:</strong> Admin &rarr; All teams. Set the same school on both, then <strong>Rename</strong> one to exactly match the other.</li>
+      <li><strong>Check Admin &rarr; Schools.</strong> Approve pending schools, and use <strong>Merge into&hellip;</strong> on duplicates.</li>
       <li>If not done already, <strong>Approve teams statewide</strong> so their points reach the All-Time board.</li>
-      <li><strong>End the event</strong> (Events &rarr; <strong>End</strong>). Never <strong>Delete</strong>; that destroys every score tagged to it.</li>
+      <li><strong>End the event</strong> (Events &rarr; <strong>End</strong>), or each session if you split it. Never <strong>Delete</strong>; that destroys every score tagged to it.</li>
     </ol>
   </section>
 
@@ -719,19 +722,38 @@ code {
           <tr><th>Symptom</th><th>Fix</th></tr>
         </thead>
         <tbody>
-          <tr><td class="lead">No Team/Casual prompt</td><td>No event is <strong>open</strong> &rarr; Admin &rarr; Events &rarr; <strong>Open now</strong></td></tr>
-          <tr><td class="lead">&ldquo;Which event are you at?&rdquo; keeps asking</td><td>Two events open at once &rarr; Events &rarr; <strong>End</strong> the stale one</td></tr>
+          <tr><td class="lead">&ldquo;Earn Points for Your School&rdquo; shows, no Team Play</td><td>No event is <strong>open</strong> &rarr; Admin &rarr; Events &rarr; <strong>Open now</strong></td></tr>
+          <tr><td class="lead">&ldquo;Which event are you at?&rdquo; keeps asking</td><td>Two or more events or sessions are open &rarr; pick yours, or Events &rarr; <strong>End</strong> the stale one</td></tr>
           <tr><td class="lead">Team dropdown is empty</td><td>Nothing approved for the event yet &rarr; <strong>Approve for event</strong></td></tr>
-          <tr><td class="lead">Team not on leaderboard</td><td>Team still pending &rarr; approve it</td></tr>
+          <tr><td class="lead">Team not on leaderboard</td><td>Team still pending &rarr; approve it (for each session it plays in)</td></tr>
+          <tr><td class="lead">School not on leaderboard</td><td>Set the school on its teams, and approve the school in Admin &rarr; <strong>Schools</strong></td></tr>
           <tr><td class="lead">Leaderboard stuck loading</td><td>Never cached online. Go online, open the trophy, wait.</td></tr>
           <tr><td class="lead">Field Guide photos missing</td><td>Admin &rarr; <strong>Cache for offline</strong>, while online</td></tr>
-          <tr><td class="lead">Two rows, same school</td><td>All teams &rarr; <strong>Rename</strong> one to match the other exactly</td></tr>
+          <tr><td class="lead">Two rows, same team</td><td>All teams &rarr; set the same school on both &rarr; <strong>Rename</strong> one to match the other exactly</td></tr>
+          <tr><td class="lead">Two rows, same school</td><td>Admin &rarr; Schools &rarr; <strong>Merge into&hellip;</strong></td></tr>
         </tbody>
       </table>
     </div>
     <p class="note">
       Anything else &mdash; including &ldquo;screen too narrow&rdquo; and score-save errors &mdash; is in the full <strong>Event Staff Guide</strong>.
     </p>
+  </section>
+
+  <section class="card">
+    <h2>Leaderboard tabs</h2>
+    <div class="scroller">
+      <table>
+        <thead>
+          <tr><th>Tab</th><th>Who shows</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="lead">Your event (or session)</td><td>Teams <strong>approved for that event</strong> or session</td></tr>
+          <tr><td class="lead">Whole event</td><td>All of its sessions added together. Only shows if the event is split</td></tr>
+          <tr><td class="lead">All-Time</td><td>Teams <strong>approved statewide</strong>, plus points earned with no event open</td></tr>
+          <tr><td class="lead">Teams / Schools switch</td><td>At the top right. <strong>Schools</strong> adds up each school&rsquo;s approved teams; <strong>Avg / team</strong> compares schools of different sizes</td></tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
   <section class="card">
@@ -744,16 +766,17 @@ code {
           <tr><td class="lead">Admin panel</td><td><a href="https://plantshley.github.io/SDSHC-games-hub/#advanced/admin" target="_blank" rel="noopener">https://plantshley.github.io/SDSHC-games-hub/#advanced/admin</a></td></tr>
           <tr><td class="lead">Admin password</td><td>Ask Ashley &mdash; one shared password. <strong>Not</strong> kept between sessions (signs out when you leave Admin)</td></tr>
           <tr><td class="lead">Active event</td><td><strong>Auto-joined.</strong> Every prepped device joins the one open event; if several are open it asks which</td></tr>
-          <tr><td class="lead">Teams &amp; Events</td><td><strong>Shared in the cloud.</strong> Schedule events and pre-create teams from any device once, online</td></tr>
-          <tr><td class="lead">Team names</td><td><strong>Global, matched by name.</strong> Inappropriate language rejected.</td></tr>
-          
-          
+          <tr><td class="lead">Sessions</td><td>Admin &rarr; <strong>+ Split into sessions</strong>. Each session has its own roster, approvals, and leaderboard</td></tr>
+          <tr><td class="lead">Schools, teams, &amp; events</td><td><strong>Shared in the cloud.</strong> Schedule events and pre-create teams from any device once, online</td></tr>
+          <tr><td class="lead">Team names</td><td><strong>Name + school = one team.</strong> The same name at two schools is two teams. Inappropriate language rejected.</td></tr>
         </tbody>
       </table>
       <table>
         <tbody>
-          <tr><td class="lead">Rename onto existing name</td><td><strong>Merges</strong> the two teams</td></tr>
+          <tr><td class="lead">Schools</td><td><strong>Approved</strong> right away when added in Admin; <strong>pending</strong> when added by students</td></tr>
+          <tr><td class="lead">Rename onto existing name</td><td><strong>Merges</strong> the two teams, if they have the same school</td></tr>
           <tr><td class="lead">Delete team/event</td><td><strong>Destroys its scores.</strong> Use End, not Delete</td></tr>
+          <tr><td class="lead">Delete school</td><td>Keeps its teams and their scores</td></tr>
           <tr><td class="lead">Players/groups per game</td><td>1&ndash;4</td></tr>
           <tr><td class="lead">Scheduled events</td><td><strong>Open themselves</strong> at their start time (device clock). &ldquo;Open now&rdquo; opens one early</td></tr>
           <tr><td class="lead">Open events</td><td><strong>Auto-end 24h after they start.</strong> Push the &ldquo;Ends&rdquo; time out for longer; &ldquo;End&rdquo; closes early</td></tr>
@@ -763,6 +786,11 @@ code {
         </tbody>
       </table>
     </div>
+  </section>
+
+  <section class="card">
+    <h2>Farm World</h2>
+    <p class="intro">A 3D farm to explore. Tap <strong>&#x169E7;</strong> on game select, left of the trophy. <strong>One player</strong>, no teams, no leaderboard points. Students walk to 12 stations across two islands. At each one they read a short lesson, answer 2 questions, and restore that part of the farm. Leaving Farm World starts the stations over.</p>
   </section>
 
   <footer class="footer">
