@@ -102,7 +102,7 @@ export function createAdvancedAdminScreen() {
       </section>
 
       <section class="adv-admin-section" data-section="pending">
-        <h2 class="adv-admin-section-title">Pending team names (statewide) <span class="adv-admin-badge" id="pending-count"></span></h2>
+        <h2 class="adv-admin-section-title">Pending team names (all-time) <span class="adv-admin-badge" id="pending-count"></span></h2>
         <div class="adv-admin-section-content" id="sec-pending">Loading…</div>
       </section>
 
@@ -473,13 +473,13 @@ export function createAdvancedAdminScreen() {
           <li class="adv-admin-row" data-id="${r.teamId}">
             <span class="adv-admin-row-name">${rosterNameHtml(r)}</span>
             ${rosterStatusPill(r.rosterStatus, 'Event')}
-            ${rosterStatusPill(r.teamStatus, 'Statewide')}
+            ${rosterStatusPill(r.teamStatus, 'All-Time')}
             <span class="adv-admin-row-actions">
               ${r.rosterStatus !== 'approved'
                 ? `<button class="adv-admin-btn adv-admin-btn-good" data-act="approve-event">Approve for event</button>`
                 : ''}
               ${r.teamStatus !== 'approved'
-                ? `<button class="adv-admin-btn adv-admin-btn-good" data-act="approve-statewide">Approve statewide</button>`
+                ? `<button class="adv-admin-btn adv-admin-btn-good" data-act="approve-statewide">Approve all-time</button>`
                 : ''}
               <button class="adv-admin-btn adv-admin-btn-danger" data-act="remove">Remove</button>
             </span>
@@ -513,7 +513,7 @@ export function createAdvancedAdminScreen() {
     const badge = screen.querySelector('#pending-count')
     badge.textContent = teams.length ? String(teams.length) : ''
     if (teams.length === 0) {
-      el.innerHTML = `<div class="adv-admin-empty">No teams waiting for statewide review.</div>`
+      el.innerHTML = `<div class="adv-admin-empty">No teams waiting for all-time review.</div>`
       return
     }
     el.innerHTML = `
@@ -527,7 +527,7 @@ export function createAdvancedAdminScreen() {
             <span class="adv-admin-row-meta">created ${formatDate(t.createdAt)}</span>
             ${schoolSelectHtml(t, schools)}
             <span class="adv-admin-row-actions">
-              <button class="adv-admin-btn adv-admin-btn-good" data-act="approve">Approve statewide</button>
+              <button class="adv-admin-btn adv-admin-btn-good" data-act="approve">Approve all-time</button>
               <button class="adv-admin-btn" data-act="colors">Colors</button>
               <button class="adv-admin-btn" data-act="rename">Rename</button>
               <button class="adv-admin-btn adv-admin-btn-danger" data-act="remove">Remove</button>
@@ -573,7 +573,7 @@ export function createAdvancedAdminScreen() {
       return
     }
     // Which events each team sits on (with its per-event roster status), so the
-    // row can label its status pills by scope — "pending · statewide" vs
+    // row can label its status pills by scope — "pending · all-time" vs
     // "approved · FFA Day" — instead of a bare "pending" that hides which
     // approval it refers to. Only currently-relevant events (open or scheduled)
     // are labelled; a team's membership in a long-past event is just noise.
@@ -646,7 +646,7 @@ export function createAdvancedAdminScreen() {
       <li class="adv-admin-row" data-id="${t.id}">
         <span class="adv-admin-row-color" style="background: linear-gradient(135deg, ${c.color1}, ${c.color2})"></span>
         <span class="adv-admin-row-name">${escapeHtml(t.name)}</span>
-        ${scopePill(t.status, 'statewide')}
+        ${scopePill(t.status, 'all-time')}
         ${eventPills}
         ${schoolSelectHtml(t, schools)}
         <span class="adv-admin-row-actions">
@@ -1087,13 +1087,13 @@ export function createAdvancedAdminScreen() {
               <span class="adv-admin-row-color" style="background: linear-gradient(135deg, ${r.color1}, ${r.color2})"></span>
               <span class="adv-admin-row-name">${rosterNameHtml(r)}</span>
               ${rosterStatusPill(r.rosterStatus, 'Event')}
-              ${rosterStatusPill(r.teamStatus, 'Statewide')}
+              ${rosterStatusPill(r.teamStatus, 'All-Time')}
               <span class="adv-admin-row-actions">
                 ${r.rosterStatus !== 'approved'
                   ? `<button class="adv-admin-btn adv-admin-btn-good" data-act="approve-event">Approve for event</button>`
                   : ''}
                 ${r.teamStatus !== 'approved'
-                  ? `<button class="adv-admin-btn adv-admin-btn-good" data-act="approve-statewide">Approve statewide</button>`
+                  ? `<button class="adv-admin-btn adv-admin-btn-good" data-act="approve-statewide">Approve all-time</button>`
                   : ''}
                 <button class="adv-admin-btn" data-act="colors">Colors</button>
                 <button class="adv-admin-btn adv-admin-btn-danger" data-act="remove">Remove</button>
@@ -1504,7 +1504,7 @@ function friendlyAuthError(err) {
   return 'Sign-in failed. Please try again.'
 }
 
-// Roster pills show only a mark + scope label (Event / Statewide). The status
+// Roster pills show only a mark + scope label (Event / All-Time). The status
 // word itself ("approved"/"pending") is encoded in the mark + color, so the
 // pill stays narrow enough to sit beside the team name on a phone-width row.
 //   approved → ✓ (check)   pending → … (waiting)   hidden → ✕ (x)
@@ -1585,7 +1585,7 @@ function rosterNameHtml(r) {
   return `${escapeHtml(r.teamName)} ${'·'} ${escapeHtml(r.pendingSchoolName)} <span class="adv-school-pending-pill" title="School awaiting approval">pending</span>`
 }
 
-// Full-word status pill labelled with its scope — "pending · statewide",
+// Full-word status pill labelled with its scope — "pending · all-time",
 // "approved · FFA Day". Used in the All-teams list so a bare "pending" can't be
 // mistaken for the wrong kind of approval. `scopeLabel` may be a user-entered
 // event name, so it's escaped.
