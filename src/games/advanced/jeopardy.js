@@ -14,8 +14,8 @@ import { createThemeToggle } from '../../utils/theme-toggle.js'
 import { createHelpButton } from '../../utils/help-overlay.js'
 import { createLeaderboardButton } from '../../utils/leaderboard-modal.js'
 import { renderTeamPlayerRows, commitTeams } from '../../utils/team-input.js'
-import { recordScoresWithStatus } from '../../utils/score-save-status.js'
-import { getScoreEventId } from '../../screens/advanced-play-mode.js'
+import { createRunScores } from '../../utils/score-save-status.js'
+import { escapeHtml, teamLineHtml, playerDotStyle, paintPlayerDot, turnPopupHtml } from '../../utils/player-identity.js'
 import { typewriter } from '../../utils/typewriter.js'
 import { shuffleArray, transitionTo } from '../../utils/game-helpers.js'
 import { trackGameStart, trackGameComplete, trackGameQuit } from '../../utils/analytics.js'
@@ -128,6 +128,12 @@ function createGameplayScreen(players) {
     missedQuestions: [],
   }
 
+  const runScores = createRunScores({
+    gameId: 'adv-jeopardy',
+    runId: state.runId,
+    getPlayers: () => state.players,
+  })
+
   const totalCells = allCells.length
 
   // ── Build DOM ──
@@ -162,8 +168,8 @@ function createGameplayScreen(players) {
         <div class="adv-jp-scorebar" id="adv-jp-scorebar">
           ${state.players.map((p, i) => `
             <div class="adv-jp-score-chip ${i === 0 ? 'adv-jp-chip-active' : ''}" data-player="${i}" id="adv-jp-chip-${i}">
-              <span class="adv-jp-chip-dot" style="background: ${p.color}"></span>
-              <span class="adv-jp-chip-name">${p.name}</span>
+              <span class="adv-jp-chip-dot" style="${playerDotStyle(p)}"></span>
+              <span class="adv-jp-chip-name">${escapeHtml(p.name)}${teamLineHtml(p)}</span>
               <span class="adv-jp-chip-score" id="adv-jp-score-${i}">0</span>
             </div>
           `).join('')}
@@ -362,6 +368,7 @@ function createGameplayScreen(players) {
       const el2 = el.querySelector(`#adv-jp-score-${i}`)
       if (el2) el2.textContent = p.score
     })
+    runScores.update()
   }
 
   function updateTurnDisplay() {
@@ -369,7 +376,7 @@ function createGameplayScreen(players) {
     const p = state.players[state.currentPlayer]
     const dot = el.querySelector('#adv-jp-turn-dot')
     const name = el.querySelector('#adv-jp-turn-name')
-    if (dot) dot.style.background = p.color
+    paintPlayerDot(dot, p)
     if (name) name.textContent = `${p.name}'s Turn`
 
     el.querySelectorAll('.adv-jp-score-chip').forEach((chip, i) => {
@@ -381,12 +388,7 @@ function createGameplayScreen(players) {
     const p = state.players[state.currentPlayer]
     const popup = document.createElement('div')
     popup.className = 'adv-sw-turn-popup'
-    popup.innerHTML = `
-      <div class="adv-sw-turn-content">
-        <span class="adv-sw-turn-popup-dot" style="background: ${p.color}"></span>
-        <span>${text || `${p.name}'s Turn`}</span>
-      </div>
-    `
+    popup.innerHTML = turnPopupHtml(p, text)
     el.querySelector('.adv-jp-body').appendChild(popup)
     requestAnimationFrame(() => popup.classList.add('adv-sw-popup-show'))
     setTimeout(() => {
@@ -463,12 +465,7 @@ function createGameplayScreen(players) {
   function showCompletion(fromQuit = false, skipImpact = false) {
     state.phase = 'complete'
     trackGameComplete('adv-jeopardy', 'advanced', { playerCount: state.players.length, score: Math.max(...state.players.map(p => p.score)) })
-    recordScoresWithStatus({
-      gameId: 'adv-jeopardy',
-      runId: state.runId,
-      entries: state.players.map(p => ({ playerName: p.name, teamId: p.teamId, points: p.score })),
-      eventId: getScoreEventId(),
-    })
+    runScores.finish()
 
     const afterImpact = () => {
       let heading
@@ -477,7 +474,7 @@ function createGameplayScreen(players) {
         if (sorted[0].score === sorted[1]?.score) {
           heading = 'Tie Game!'
         } else {
-          heading = `${sorted[0].name} Wins!`
+          heading = `${escapeHtml(sorted[0].name)} Wins!`
         }
       } else if (fromQuit) {
         heading = 'Results'
@@ -497,8 +494,8 @@ function createGameplayScreen(players) {
           <div class="adv-sw-completion-scores">
             ${[...state.players].sort((a, b) => b.score - a.score).map(p => `
               <div class="adv-sw-completion-row">
-                <span class="adv-sw-completion-dot" style="background: ${p.color}"></span>
-                <span class="adv-sw-completion-name">${p.name}</span>
+                <span class="adv-sw-completion-dot" style="${playerDotStyle(p)}"></span>
+                <span class="adv-sw-completion-name">${escapeHtml(p.name)}</span>
                 <span class="adv-sw-completion-pts">${p.score} pts</span>
               </div>
             `).join('')}
@@ -594,6 +591,7 @@ function createGameplayScreen(players) {
 
   function confirmBack() {
     if (state.questionsRemaining === totalCells) {
+      runScores.discard()
       transitionTo(el, createIntroScreen())
       return
     }
@@ -617,6 +615,7 @@ function createGameplayScreen(players) {
       setTimeout(() => { popup.remove(); state.phase = 'board' }, 300)
     })
     onTap(popup.querySelector('#adv-confirm-leave'), () => {
+      runScores.discard()
       transitionTo(el, createIntroScreen())
     })
   }

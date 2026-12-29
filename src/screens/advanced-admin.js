@@ -62,7 +62,7 @@ import { adminSignIn, adminSignOut, onAdminAuthChange } from '../firebase/auth.j
 import { warmOfflineCache, onWarmupProgress } from '../utils/offline-warmup.js'
 import { attachCombobox } from '../utils/combobox.js'
 import { createSchoolPicker } from '../utils/school-picker.js'
-import { teamLabel, eventLabel, selectableTeams } from '../utils/leaderboard-shared.js'
+import { teamLabel, eventLabel, selectableTeams, eventDayKey, dayEventIds, dayRoster } from '../utils/leaderboard-shared.js'
 
 export function createAdvancedAdminScreen() {
   const screen = document.createElement('div')
@@ -245,7 +245,7 @@ export function createAdvancedAdminScreen() {
       <p class="adv-admin-create-error" role="alert"></p>
       <p class="adv-admin-hint">
         Events with split sessions will have three leaderboards: one for the session, one for the overall event that
-        combines the sessions, and the All-Time board.
+        combines the sessions, and the All-Time board. A team added or approved in one session is approved in all of them.
       </p>
     `
   }
@@ -579,12 +579,18 @@ export function createAdvancedAdminScreen() {
     // are labelled; a team's membership in a long-past event is just noise.
     const now = Date.now()
     const membershipsByTeam = new Map()
+    const seenDays = new Set()
     for (const ev of events) {
       const ds = derivedEventStatus(ev, now)
       if (ds !== 'open' && ds !== 'scheduled') continue
-      for (const r of (ev.roster || [])) {
+      // Sessions of one Day share a roster, so the Day gets one pill.
+      const day = eventDayKey(ev) || ev.id
+      if (seenDays.has(day)) continue
+      seenDays.add(day)
+      const eventName = dayEventIds(events, ev.id).length > 1 ? ev.name : eventLabel(ev)
+      for (const r of dayRoster(events, ev.id)) {
         const arr = membershipsByTeam.get(r.teamId) || []
-        arr.push({ eventName: eventLabel(ev), rosterStatus: r.status })
+        arr.push({ eventName, rosterStatus: r.status })
         membershipsByTeam.set(r.teamId, arr)
       }
     }
@@ -994,7 +1000,7 @@ export function createAdvancedAdminScreen() {
           <h2 class="adv-roster-modal-title">Manage Teams ${'·'} ${escapeHtml(eventName)}</h2>
           <button class="adv-roster-modal-close" data-act="close" aria-label="Close">${'✕'}</button>
         </div>
-        <p class="adv-roster-modal-sub">Teams you add here go on this event's roster pre-approved, so they're ready to pick the moment the event opens.</p>
+        <p class="adv-roster-modal-sub">Teams you add here go on this event's roster pre-approved, so they're ready to pick the moment the event opens. An event split into sessions has one roster for all of them.</p>
         <form class="adv-roster-modal-add">
           <input class="adv-admin-input" data-act="add-name" placeholder="Team or school name" maxlength="40" spellcheck="false" autocomplete="off" aria-label="Team name" />
           <button class="adv-admin-btn-create" type="submit">+ Add team</button>
@@ -1014,7 +1020,11 @@ export function createAdvancedAdminScreen() {
     const listEl = overlay.querySelector('.adv-roster-modal-list')
     const colorsHost = overlay.querySelector('[data-host="colors"]')
 
-    const schoolPicker = createSchoolPicker({ inputClass: 'adv-admin-input' })
+    // A new team starts with its school's colors until someone picks their own.
+    const schoolPicker = createSchoolPicker({
+      inputClass: 'adv-admin-input',
+      onChange: ({ colors }) => { if (!colorsPicked) mountColorPicker(colors) },
+    })
     overlay.querySelector('[data-host="school"]').appendChild(schoolPicker.el)
 
     // Teams approved statewide or for any event, so a returning team gets
@@ -1046,28 +1056,44 @@ export function createAdvancedAdminScreen() {
             : team.schoolId ? { id: team.schoolId, pending: true }
             : null
         )
+        colorsPicked = false
+        savedTeamName = option.label
         mountColorPicker(getTeamColors(team))
       },
     })
 
     let suggestTimer = 0
     nameInput.addEventListener('input', () => {
+      // Editing a saved team's name makes it a new team, so drop its colors.
+      if (savedTeamName && nameInput.value.trim() !== savedTeamName) {
+        savedTeamName = ''
+        if (!colorsPicked) mountColorPicker(schoolPicker.getValue().colors)
+      }
       clearTimeout(suggestTimer)
       suggestTimer = setTimeout(() => schoolPicker.suggestFrom(nameInput.value), 150)
     })
 
     let touchedTeams = false // did we create/approve anything worth refreshing on close?
 
-    // Inline swatch picker for the team being added, seeded with a fresh random
-    // pair each time so consecutive teams get distinct colors unless picked.
-    // Picking a saved team passes its colors instead.
+    // Inline swatch picker for the team being added. It starts on the school's
+    // colors, or a saved team's own; with neither, on a random pair that stays
+    // put for this team.
     let colorPicker = null
+    let colorsPicked = false
+    let savedTeamName = '' // the saved team the colors came from, if any
+    let randomColors = null
     function mountColorPicker(colors) {
       colorsHost.innerHTML = ''
-      colorPicker = createColorSwatchPicker(colors || deriveTeamColors(`${Date.now()}_${Math.random()}`))
+      colorPicker = createColorSwatchPicker(colors || randomColors, () => { colorsPicked = true })
       colorsHost.appendChild(colorPicker.el)
     }
-    mountColorPicker()
+    function resetColorPicker() {
+      colorsPicked = false
+      savedTeamName = ''
+      randomColors = deriveTeamColors(`${Date.now()}_${Math.random()}`)
+      mountColorPicker()
+    }
+    resetColorPicker()
 
     function setFeedback(text, kind) {
       feedback.textContent = text || ''
@@ -1155,7 +1181,7 @@ export function createAdvancedAdminScreen() {
         teamCombo.close()
         nameInput.value = ''
         schoolPicker.reset()
-        mountColorPicker()
+        resetColorPicker()
         loadKnownTeams()
         await paintList()
         setFeedback(`Added ${'"'}${name}${'"'} — approved for this event.`, 'ok')

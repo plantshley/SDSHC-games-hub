@@ -149,28 +149,43 @@ export function dayEventIds(events, eventId) {
 }
 
 /**
- * Ids of teams approved on `eventId`'s roster or any other session of its Day.
- * The roster and game-intro pickers suggest these, so a team approved for the
- * morning can be picked again in the afternoon. Approval itself stays per
- * session: picking it adds the team to the new session as pending.
+ * The roster every session of `eventId`'s Day shares. Each session's doc still
+ * stores the entries made there; this merges them at read time, so a team
+ * added or approved in one session is on all of them. A team approved anywhere
+ * in the Day is approved. Teams come back in the order they were added. An
+ * event with no session is a Day of one, so it just gets its own roster.
  */
-export function dayApprovedTeamIds(events, eventId) {
+export function dayRoster(events, eventId) {
   const ids = new Set(dayEventIds(events, eventId))
-  const out = new Set()
-  for (const e of events || []) {
-    if (!ids.has(e.id)) continue
-    for (const r of e.roster || []) if (r.status === 'approved') out.add(r.teamId)
+  const byTeam = new Map()
+  for (const ev of events || []) {
+    if (!ids.has(ev.id)) continue
+    for (const r of ev.roster || []) {
+      const seen = byTeam.get(r.teamId)
+      if (!seen) {
+        byTeam.set(r.teamId, { ...r })
+        continue
+      }
+      if (r.status === 'approved') seen.status = 'approved'
+      seen.addedAt = Math.min(seen.addedAt || 0, r.addedAt || 0)
+    }
   }
-  return out
+  return [...byTeam.values()].sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0))
+}
+
+/** Ids of teams approved for `eventId` (any session of its Day). */
+export function dayApprovedTeamIds(events, eventId) {
+  return new Set(
+    dayRoster(events, eventId).filter(r => r.status === 'approved').map(r => r.teamId)
+  )
 }
 
 /**
  * Aggregated leaderboard rows.
  *
  * Scopes:
- *   event — scores tagged with `eventId`; team approved on that event's roster.
- *   day   — scores tagged with any session in `eventId`'s Day; team approved
- *           on the roster of the session each score belongs to.
+ *   event — scores tagged with `eventId`; team approved on its Day's roster.
+ *   day   — scores tagged with any session in `eventId`'s Day; same approval.
  *   month — this calendar month; team approved statewide.
  *   all   — everything; team approved statewide.
  *
@@ -210,18 +225,10 @@ export function aggregateLeaderboard({
       ? (events.some(e => e.id === eventId) ? [eventId] : [])
       : dayEventIds(events, eventId)
     if (ids.length === 0) return []
-    // eventId → approved team ids on that event's roster.
-    const approvedByEvent = new Map()
-    for (const ev of events) {
-      if (!ids.includes(ev.id)) continue
-      approvedByEvent.set(
-        ev.id,
-        new Set((ev.roster || []).filter(r => r.status === 'approved').map(r => r.teamId))
-      )
-    }
+    const approved = dayApprovedTeamIds(events, eventId)
     // Require the team to still exist: a stale roster entry pointing at a
     // deleted team must not surface as a "(deleted)" row.
-    inScope = (s) => approvedByEvent.get(s.eventId)?.has(s.teamId) && teamMap.has(s.teamId)
+    inScope = (s) => ids.includes(s.eventId) && approved.has(s.teamId) && teamMap.has(s.teamId)
   } else {
     const isApproved = (s) => teamMap.get(s.teamId)?.status === 'approved'
     if (scope === 'month') {

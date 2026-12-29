@@ -67,7 +67,7 @@ Access the leaderboard from the **trophy icon button (🏆)**, and from there vi
 |---|---|---|---|
 | **Who's coming** | Several schools | One classroom | One school |
 | **A "team" is** | Each school | Each small group of students | The whole school, with individual students or groups as "players" |
-| **A "player" is** | An individual student (use their name) or a group of students (use the group/team name, or a representative's name) | An individual student (use their name) or a group of students (use the group/team name, or a representative's name) | An individual student (use their name) or a group of students (use the group/team name, or a representative's name) |
+| **A "player" is** | An individual student (use their name) or a group of students (leave the name blank to use the team name) | An individual student (use their name) or a group of students (leave the name blank to use the team name) | An individual student (use their name) or a group of students (leave the name blank to use the team name) |
 | **Who creates teams** | You (beforehand) or Students | You (beforehand) or Students | You (beforehand) |
 | **How many teams** | 2–10+ | 2–8 | 1 |
 | **Set a school?** | Yes, each team's own school | Yes, the same school for every group | Yes |
@@ -83,7 +83,7 @@ See [the two approvals](#the-two-approvals) for details on approving for **event
 Two or more schools at the event, each trying to gain points for their school. (Ashley can do steps 1–3 if you let her know beforehand.)
 
 1. **Before the event, online:** Advanced Mode → Leaderboard (🏆) → Admin → Schools. Add each school by name with **"Add school"**. Skip any that are already listed.
-2. Admin → Events → select the **"Manage Teams"** button visible on your scheduled event. Then add a team for each school: type the name, set its **School**, and give it a distinct color pair. Tap **"+ Add team"** for each.
+2. Admin → Events → select the **"Manage Teams"** button visible on your scheduled event. Then add a team for each school: type the name and set its **School**. The team starts on the school's colors, and you can change them. Tap **"+ Add team"** for each.
 3. Also tap **"Approve all-time"** on each, so the points reach the All-Time leaderboard. Teams you add here are auto-approved for the event.
 4. **Students** pick their school from the dropdown.
 5. **After:** nothing to do. Check for duplicates if you ran multiple devices offline.
@@ -101,7 +101,7 @@ If you choose to pre-create and approve the teams (or have Ashley do it) rather 
 If you pre-create teams, here are some recommendations:
 
 1. **Add the school.** Advanced Mode → Leaderboard (🏆) → Admin → Schools → type the school name and tap **"Add school"**. Skip this if it's already listed.
-2. **Add the groups, online:** Admin → Events → select the **"Manage Teams"** button visible on your scheduled event. For each group, type the name, set the **School** (the same one every time), and pick a distinct color pair. Tap **"+ Add team"** for each. They will be automatically approved for the event.
+2. **Add the groups, online:** Admin → Events → select the **"Manage Teams"** button visible on your scheduled event. For each group, type the name, set the **School** (the same one every time), and pick a distinct color pair. Every group starts on the school's colors, so change them to tell the groups apart. Tap **"+ Add team"** for each. They will be automatically approved for the event.
 3. Tap **"Approve all-time"** on each group, so the school gets the combined total on the All-Time board.
 4. **Event day:** students pick their group from the dropdown, and the event leaderboard fills up live as they play.
 5. **After:** nothing to do. [Merging the groups into one team](#merging-class-teams-into-a-school-team-optional) is optional.
@@ -257,7 +257,7 @@ In **"Active event on this kiosk"**, bottom row:
 
 ### Split an event into sessions
 
-Use sessions when different groups play at different times, like a morning and an afternoon, or separate class periods. Each session gets its own roster and leaderboard, and all of them add up on one overall event leaderboard.
+Use sessions when different groups play at different times, like a morning and an afternoon, or separate class periods. Each session gets its own leaderboard, and all of them add up on one overall event leaderboard. The sessions share one team roster.
 
 1. In the same bottom row, tap **"+ Split into sessions"**.
 2. Type the **event name**, then a **session name** on each row, like `Morning` and `Afternoon`. Tap **"+ Add session"** if you need more.
@@ -271,7 +271,7 @@ Use sessions when different groups play at different times, like a morning and a
 | **Overlap two sessions** | Both are open at once, and each device asks **"Which event are you at?"** |
 
 - Sessions show up as `Event · Session`, e.g. `Ag Day · Morning`, and each one has its own row under **Events**.
-- **Approval is per session.** A team approved for the morning isn't approved for the afternoon. Add it through **Manage Teams** on each session it plays in, or have students pick it on the roster screen and approve it then.
+- **Approve a team once.** A team you add or approve in one session is approved for every session of the event. Removing or unapproving it also applies to every session. Students can't remove a team that another session is using.
 - **Three leaderboards:** the session, the overall event, and All-Time.
 
 ### Managing events
@@ -303,7 +303,7 @@ The **Events** section lists everything with a status badge that's **derived fro
 
 The **Team Play** path shows a Team dropdown and puts scores on the event and All-Time leaderboards. With no event open, [School play](#school-play-no-event-open) takes its place, and scores go to a school's All-Time total. Casual Play shows a name field and no team, and nothing is tracked publicly.
 
-> **A "player" doesn't have to be one student.** In [Path B](#path-b--class-teams-one-classroom-groups-compete) each player slot can be a whole group around the device: they pick their group from the Team dropdown and put the group's name (or a representative's) in the name field.
+> **A "player" doesn't have to be one student.** In [Path B](#path-b--class-teams-one-classroom-groups-compete) each player slot can be a whole group around the device: they pick their group from the Team dropdown and leave the name field blank to play under the group's name.
 
 ### The play-mode prompt
 
@@ -330,9 +330,9 @@ To switch schools, tap **"Change school"** in the game-select header. If an even
 
 ### The roster screen (Team Play only)
 
-Students type a team name, pick their **School**, optionally pick two accent colors, and tap **"+ Add team"**, then **"Start playing →"**.
+Students type a team name, pick their **School**, optionally change the two team colors (they start on the school's colors), and tap **"+ Add team"**, then **"Start playing →"**.
 
-- The name field suggests teams **approved for this event**, or for another session of it. Picking one fills in its school and colors.
+- The name field suggests teams **approved for this event**. Picking one fills in its school and colors.
 - The app suggests a school based on the team name. Students can pick a different one, or add one that isn't listed. A school added by students stays **pending** until you approve it.
 - A brand-new name creates the team as **pending**, on the event roster as **pending**.
 - Rude names are blocked on the spot.
@@ -344,12 +344,15 @@ Students type a team name, pick their **School**, optionally pick two accent col
 
 Every game's intro has a row per player (up to 4): a **name**, and in Team Play a **Team** dropdown.
 
-- The dropdown lists **only teams approved for this event** (or another session of it), shown as `Team · School`.
+- The dropdown lists **only teams approved for this event**, shown as `Team · School`.
 - Students can still **type** a team that isn't listed. It resolves correctly and tags their scores, but Admin will have to approve. A new name typed here has no school, so add new teams on the roster screen instead to include a school.
+- **The name is optional.** Players who leave it blank go by their team's name (`Worms`, or `Worms 1` and `Worms 2` if they share a team). Players with no team show as `Player 1`, `Player 2`, and so on.
 - After typing, a marker appears: **"✓ on roster"** or **"↻ awaiting approval"**.
-- **A "Player" can be a group, not just one student:** the group picks its team from the dropdown and puts the group name or a representative's name in the name field. Either way, the points go to the **team**, so what they type as the name doesn't affect the score.
+- **A "Player" can be a group, not just one student:** the group picks its team from the dropdown and leaves the name field blank, or types a representative's name. Either way, the points go to the **team**, so what they type as the name doesn't affect the score.
 
 ### Scores
+
+In Team Play, scores save during the game, so students can open the leaderboard (🏆) between turns or rounds and see the points so far. If they choose **Leave** partway through, that game's points are removed.
 
 Scores save silently, and students see nothing on success. If a save genuinely fails, a small pill appears: **"Couldn't save score — tell an organizer."** Offline saves queue quietly and succeed later, so this is rare.
 
@@ -379,8 +382,8 @@ If teams are created via the team roster screen, they are created as **pending**
 
 | | Where | Autocomplete shows | Result |
 |---|---|---|---|
-| **Students** | Roster screen after choosing Team Play | Teams approved **for this event**, or another session of it | pending team + pending roster entry |
-| **Students** | The "Team" field on any game's intro | Teams approved **for this event**, or another session of it | pending team + pending roster entry |
+| **Students** | Roster screen after choosing Team Play | Teams approved **for this event** | pending team + pending roster entry |
+| **Students** | The "Team" field on any game's intro | Teams approved **for this event** | pending team + pending roster entry |
 | **You** | Admin → Active event roster | — | Approve, remove |
 | **You** | Admin → Events → Manage Teams | Teams approved all-time or for any event | Create, set school, approve, recolor, remove |
 | **You** | Admin → All teams | — | Approve all-time, set school, recolor, rename, delete |
@@ -394,7 +397,7 @@ These are different buttons controlling different things, and the whole [event-s
 | **Approve for event** | Admin → Active event roster, or Manage Teams | Team appears on the **event leaderboard tab**, and in the **team dropdown** on game intros |
 | **Approve all-time** | Admin → Active event roster, Pending team names, All teams, or Manage Teams | Team appears on the **All-Time leaderboard**, and its points count toward its school's All-Time total |
 
-Approving for one event does not approve a team all-time, or vice versa. If the event is split into sessions, approve the team for each session it plays in. To count toward a school, a team also needs its [school](#schools) set.
+Approving for one event does not approve a team all-time, or vice versa. If the event is split into sessions, one approval covers all of them. To count toward a school, a team also needs its [school](#schools) set.
 
 ### Naming — reminder for students
 
@@ -425,7 +428,7 @@ Students can also add a school from the roster screen. Those arrive as **pending
 | Button | What it does |
 |---|---|
 | **Approve** | Lets the school appear on leaderboards and in the school lists students pick from |
-| **Colors** | Sets the school's two leaderboard colors |
+| **Colors** | Sets the school's two leaderboard colors. New teams from the school start with them |
 | **Rename** | Fixes the name everywhere. Renaming to a school that already exists **merges the two** |
 | **Merge into…** | Moves all teams and scores to the school you pick, then removes the duplicate. **Cannot be undone** |
 | **Delete** | Removes the school. Its teams **and their scores stay**, with no school set. Points from School play no longer show |
@@ -609,7 +612,7 @@ Tap the **Soil Health Stations** meter for a checklist of what's left. Students 
 | **Event closed itself / shows `ended (auto)`** | It aged out — events auto-end 24 h after they start | **Reopen** it, then push its **"Ends"** time out for the longer window |
 | **Team dropdown empty on game intros** | No teams **approved for this event** or session | Admin → Active event roster → **"Approve for event"** |
 | **Event leaderboard stays empty during class** | Students' typed teams are still `pending` | Approve each **for the event** — or pre-create them next time |
-| **A team from the morning is missing in the afternoon** | Approval is per session | Pick the team on the roster screen, then Admin → Active event roster → **"Approve for event"** |
+| **A team from the morning is missing in the afternoon** | It was never approved | Admin → Active event roster → **"Approve for event"**. This covers every session |
 | **A school isn't on the All-Time board** | Its teams aren't approved all-time or have no school set, or the school is still pending | Admin → All teams → **"Approve all-time"** and set the school. Then check Admin → Schools |
 | **A school isn't in the School play list** | It hasn't been added, or it's still pending | Admin → Schools → add it or **Approve** it |
 | **Two schools' points ended up on one team** | A generic team name (`Table 1`) was used with no school set | Set a school on every team. Untangling mixed scores needs per-score deletes in Admin |
@@ -634,7 +637,7 @@ Tap the **Soil Health Stations** meter for a checklist of what's left. Students 
 | Admin password | Ask Ashley — one shared password. **Not** kept between admin sessions by design (signs out when you leave the panel) |
 | Active event | **Auto-joined.** Every prepped device joins the one open event; if several are open it asks which |
 | No event open | **Earn Points for Your School** (All-Time) or Casual Play |
-| Sessions | Admin → "+ Split into sessions." Approve teams per session |
+| Sessions | Admin → "+ Split into sessions." One team approval covers every session |
 | Schools, teams, & events | **Shared in the cloud.** Schedule events and pre-create teams from any device once, online |
 | Team names | **A team is its name plus its school.** The same name at two schools is two teams. Inappropriate language rejected |
 | Schools | Approved when you add them, pending when students do |

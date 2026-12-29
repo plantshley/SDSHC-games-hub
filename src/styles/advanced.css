@@ -893,8 +893,34 @@
 
 .adv-sw-player-name {
   flex: 1;
+  min-width: 0;
   font-size: 0.85rem;
   color: var(--adv-text);
+}
+
+/* "Team · School" under a player's name (score rows, chips, turn popups).
+   Two lines at most, so a long school name can't push the scores around. */
+.adv-player-team {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+  font-family: var(--font-body), monospace;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  color: var(--adv-text-muted);
+}
+
+.adv-jp-chip-name .adv-player-team {
+  max-width: 200px;
+}
+
+.adv-turn-popup-text .adv-player-team {
+  max-width: 420px;
+  margin-top: 6px;
+  font-size: 0.9rem;
 }
 
 .adv-sw-player-score {
@@ -4454,5 +4480,38 @@
   .adv-cn-ctrl-btn {
     font-size: 0.72rem;
     padding: 5px 10px;
+  }
+}
+
+/* Team line under player names, at phone and tablet sizes. */
+@media (max-width: 899px) and (orientation: landscape) {
+  .adv-sw-player-name .adv-player-team {
+    font-size: 0.5rem;
+  }
+}
+@media (max-width: 899px) and (orientation: portrait) {
+  .adv-sw-player-name .adv-player-team,
+  .adv-jp-chip-name .adv-player-team {
+    max-width: 130px;
+    font-size: 0.62rem;
+    -webkit-line-clamp: 1;
+  }
+}
+
+/* Spin the Wheel lists 10 categories above the scores. With team lines, four
+   players push Quit below the fold on screens shorter than the kiosk (the
+   1536x738 design size), so tighten the sidebar there. */
+@container viewport (min-width: 900px) and (max-height: 850px) {
+  .adv-sw-game .adv-sw-sidebar:has(.adv-player-team) .adv-sw-cat-btn {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+  .adv-sw-game .adv-sw-sidebar:has(.adv-player-team) .adv-sw-player-row {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .adv-sw-game .adv-sw-player-name .adv-player-team {
+    -webkit-line-clamp: 1;
+    word-break: break-all;
   }
 }

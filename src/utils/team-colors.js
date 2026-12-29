@@ -42,6 +42,10 @@ function currentColor(c) {
   return RETIRED_COLORS[String(c).toLowerCase()] || c
 }
 
+// Team and school docs can be created without signing in, and colors are written
+// into style attributes, so anything that isn't a plain hex color is ignored.
+const isHex = (c) => /^#[0-9a-f]{6}$/i.test(c)
+
 function hashString(s) {
   let h = 0
   for (let i = 0; i < String(s).length; i++) {
@@ -69,7 +73,7 @@ export function deriveTeamColors(seed) {
  * @returns {{ color1: string, color2: string }}
  */
 export function getTeamColors(team) {
-  if (team && team.color1 && team.color2) {
+  if (team && isHex(team.color1) && isHex(team.color2)) {
     return { color1: currentColor(team.color1), color2: currentColor(team.color2) }
   }
   return deriveTeamColors(team ? team.id || team.name : '')

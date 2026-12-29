@@ -16,8 +16,8 @@ import { createThemeToggle } from '../../utils/theme-toggle.js'
 import { createHelpButton } from '../../utils/help-overlay.js'
 import { createLeaderboardButton } from '../../utils/leaderboard-modal.js'
 import { renderTeamPlayerRows, commitTeams } from '../../utils/team-input.js'
-import { recordScoresWithStatus } from '../../utils/score-save-status.js'
-import { getScoreEventId } from '../../screens/advanced-play-mode.js'
+import { createRunScores } from '../../utils/score-save-status.js'
+import { escapeHtml, teamLineHtml, playerDotStyle, paintPlayerDot, turnPopupHtml, playerFillColor } from '../../utils/player-identity.js'
 import { typewriter } from '../../utils/typewriter.js'
 import { shuffleArray, transitionTo } from '../../utils/game-helpers.js'
 import { trackGameStart, trackGameComplete, trackGameQuit, trackTopicSelect } from '../../utils/analytics.js'
@@ -148,6 +148,12 @@ function createGameplayScreen(players) {
     missedQuestions: [],
   }
 
+  const runScores = createRunScores({
+    gameId: 'adv-spin-wheel',
+    runId: state.runId,
+    getPlayers: () => state.players,
+  })
+
   CATEGORIES.forEach(cat => {
     state.categoryQueues[cat.id] = shuffleArray([...cat.questions])
     state.categoryProgress[cat.id] = { answered: 0, total: cat.questions.length }
@@ -189,8 +195,8 @@ function createGameplayScreen(players) {
           <div class="adv-sw-players" id="adv-sw-players">
             ${state.players.map((p, i) => `
               <div class="adv-sw-player-row" data-player="${i}" id="adv-sw-player-${i}">
-                <span class="adv-sw-player-dot" style="background: ${p.color}"></span>
-                <span class="adv-sw-player-name">${p.name}</span>
+                <span class="adv-sw-player-dot" style="${playerDotStyle(p)}"></span>
+                <span class="adv-sw-player-name">${escapeHtml(p.name)}${teamLineHtml(p)}</span>
                 <span class="adv-sw-player-score" id="adv-sw-pscore-${i}">0</span>
               </div>
             `).join('')}
@@ -649,13 +655,16 @@ function createGameplayScreen(players) {
       <div class="adv-sw-special-content" style="border-color: #e84ae5; color: #e84ae5; flex-direction: column; gap: 24px;">
         <span style="font-size: 1.2rem; font-weight: bold;">Steal 100 pts from...</span>
         <div style="display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; margin-top: 8px;">
-          ${opponents.map(op => `
+          ${opponents.map(op => {
+            // Team colors can be too dark or light to read as text.
+            const text = op.teamColors ? 'var(--adv-text)' : op.color
+            return `
             <button class="adv-sw-steal-target" data-idx="${op.idx}" style="
-              padding: 14px 28px; border: 2px solid ${op.color}; border-radius: 10px;
-              background: rgba(0,0,0,0.4); color: ${op.color}; font-family: var(--font-body), monospace;
-              font-size: 1rem; cursor: pointer; min-width: 130px; text-shadow: 0 0 8px ${op.color};
-            ">${op.name} (${op.score} pts)</button>
-          `).join('')}
+              padding: 14px 28px; border: 2px solid ${playerFillColor(op)}; border-radius: 10px;
+              background: rgba(0,0,0,0.4); color: ${text}; font-family: var(--font-body), monospace;
+              font-size: 1rem; cursor: pointer; min-width: 130px; text-shadow: ${op.teamColors ? 'none' : `0 0 8px ${op.color}`};
+            ">${escapeHtml(op.name)} (${op.score} pts)</button>
+          `}).join('')}
         </div>
       </div>
     `
@@ -673,7 +682,7 @@ function createGameplayScreen(players) {
         popup.classList.remove('adv-sw-popup-show')
         setTimeout(() => {
           popup.remove()
-          showSpecialPopup(`Stole ${stolen} pts from ${state.players[targetIdx].name}!`, 'steal')
+          showSpecialPopup(`Stole ${stolen} pts from ${escapeHtml(state.players[targetIdx].name)}!`, 'steal')
           setTimeout(() => advanceTurn(), 1800)
         }, 300)
       })
@@ -687,6 +696,7 @@ function createGameplayScreen(players) {
       const scoreEl = el.querySelector(`#adv-sw-pscore-${i}`)
       if (scoreEl) scoreEl.textContent = p.score
     })
+    runScores.update()
   }
 
   // ── Turn Management ──
@@ -710,12 +720,7 @@ function createGameplayScreen(players) {
     const p = state.players[state.currentPlayer]
     const popup = document.createElement('div')
     popup.className = 'adv-sw-turn-popup'
-    popup.innerHTML = `
-      <div class="adv-sw-turn-content">
-        <span class="adv-sw-turn-popup-dot" style="background: ${p.color}"></span>
-        <span>${text || `${p.name}'s Turn`}</span>
-      </div>
-    `
+    popup.innerHTML = turnPopupHtml(p, text)
     mainPanel.appendChild(popup)
     requestAnimationFrame(() => popup.classList.add('adv-sw-popup-show'))
     setTimeout(() => {
@@ -729,7 +734,7 @@ function createGameplayScreen(players) {
       const p = state.players[state.currentPlayer]
       const dot = el.querySelector('#adv-sw-turn-dot')
       const name = el.querySelector('#adv-sw-turn-name')
-      if (dot) dot.style.background = p.color
+      paintPlayerDot(dot, p)
       if (name) name.textContent = `${p.name}'s Turn`
 
       el.querySelectorAll('.adv-sw-player-row').forEach((row, i) => {
@@ -821,12 +826,7 @@ function createGameplayScreen(players) {
     clearTimeout(state.feedbackTimeout)
     state.phase = 'complete'
     trackGameComplete('adv-spin-wheel', 'advanced', { playerCount: state.players.length, score: Math.max(...state.players.map(p => p.score)) })
-    recordScoresWithStatus({
-      gameId: 'adv-spin-wheel',
-      runId: state.runId,
-      entries: state.players.map(p => ({ playerName: p.name, teamId: p.teamId, points: p.score })),
-      eventId: getScoreEventId(),
-    })
+    runScores.finish()
 
     // Quit and win-by-threshold skip impact overlay
     if (fromQuit || skipImpact) {
@@ -843,7 +843,7 @@ function createGameplayScreen(players) {
       if (sorted[0].score === sorted[1]?.score) {
         heading = 'Tie Game!'
       } else {
-        heading = `${sorted[0].name} Wins!`
+        heading = `${escapeHtml(sorted[0].name)} Wins!`
       }
     } else if (fromQuit) {
       heading = 'Results'
@@ -864,8 +864,8 @@ function createGameplayScreen(players) {
         <div class="adv-sw-completion-scores">
           ${[...state.players].sort((a, b) => b.score - a.score).map(p => `
             <div class="adv-sw-completion-row">
-              <span class="adv-sw-completion-dot" style="background: ${p.color}"></span>
-              <span class="adv-sw-completion-name">${p.name}</span>
+              <span class="adv-sw-completion-dot" style="${playerDotStyle(p)}"></span>
+              <span class="adv-sw-completion-name">${escapeHtml(p.name)}</span>
               <span class="adv-sw-completion-pts">${p.score} pts</span>
             </div>
           `).join('')}
@@ -965,6 +965,7 @@ function createGameplayScreen(players) {
   function confirmBack() {
     if (state.phase === 'ready' && Object.values(state.categoryProgress).every(cp => cp.answered === 0)) {
       cleanup()
+      runScores.discard()
       transitionTo(el, createIntroScreen())
       return
     }
@@ -987,6 +988,7 @@ function createGameplayScreen(players) {
       setTimeout(() => popup.remove(), 300)
     })
     onTap(popup.querySelector('#adv-confirm-leave'), () => {
+      runScores.discard()
       cleanup()
       transitionTo(el, createIntroScreen())
     })

@@ -12,10 +12,10 @@ import {
 import { addGradientBackground } from '../../utils/gradient-bg.js'
 import { createThemeToggle } from '../../utils/theme-toggle.js'
 import { createHelpButton } from '../../utils/help-overlay.js'
-import { createLeaderboardButton } from '../../utils/leaderboard-modal.js'
+import { createLeaderboardButton, createLeaderboardTextButton } from '../../utils/leaderboard-modal.js'
 import { renderTeamPlayerRows, commitTeams } from '../../utils/team-input.js'
-import { recordScoresWithStatus } from '../../utils/score-save-status.js'
-import { getScoreEventId } from '../../screens/advanced-play-mode.js'
+import { createRunScores } from '../../utils/score-save-status.js'
+import { escapeHtml, teamLineHtml, playerDotStyle, paintPlayerDot, turnPopupHtml, playerFillColor } from '../../utils/player-identity.js'
 import { typewriter } from '../../utils/typewriter.js'
 import { shuffleArray, transitionTo } from '../../utils/game-helpers.js'
 import { trackGameStart, trackGameComplete, trackGameQuit, trackTopicSelect } from '../../utils/analytics.js'
@@ -145,6 +145,12 @@ function createGameplayScreen(players, mode) {
     endlessCorrect: 0,
   }
 
+  const runScores = createRunScores({
+    gameId: 'adv-trivia-blitz',
+    runId: state.runId,
+    getPlayers: () => state.players,
+  })
+
   if (mode === 'endless') {
     state.endlessPool = ROUNDS.flatMap(r => r.questions.map(q => ({ ...q, roundTitle: r.title })))
     shuffleArray(state.endlessPool)
@@ -201,8 +207,8 @@ function createGameplayScreen(players, mode) {
           <div class="adv-sw-players" id="adv-tb-players">
             ${state.players.map((p, i) => `
               <div class="adv-sw-player-row" data-player="${i}" id="adv-tb-player-${i}">
-                <span class="adv-sw-player-dot" style="background: ${p.color}"></span>
-                <span class="adv-sw-player-name">${p.name}</span>
+                <span class="adv-sw-player-dot" style="${playerDotStyle(p)}"></span>
+                <span class="adv-sw-player-name">${escapeHtml(p.name)}${teamLineHtml(p)}</span>
                 <span class="adv-sw-player-score" id="adv-tb-pscore-${i}">0</span>
               </div>
             `).join('')}
@@ -288,7 +294,7 @@ function createGameplayScreen(players, mode) {
 
     // Color: semi-transparent player color in multiplayer, time-based in solo
     if (isMultiplayer) {
-      const pColor = state.players[state.currentPlayer].color
+      const pColor = playerFillColor(state.players[state.currentPlayer])
       // Convert hex to rgba with 0.3 opacity
       const r = parseInt(pColor.slice(1, 3), 16)
       const g = parseInt(pColor.slice(3, 5), 16)
@@ -323,6 +329,7 @@ function createGameplayScreen(players, mode) {
       const scoreEl = el.querySelector(`#adv-tb-pscore-${i}`)
       if (scoreEl) scoreEl.textContent = p.score
     })
+    runScores.update()
   }
 
   // ── Turn ──
@@ -339,7 +346,7 @@ function createGameplayScreen(players, mode) {
     const p = state.players[state.currentPlayer]
     const dot = el.querySelector('#adv-tb-turn-dot')
     const name = el.querySelector('#adv-tb-turn-name')
-    if (dot) dot.style.background = p.color
+    paintPlayerDot(dot, p)
     if (name) name.textContent = `${p.name}'s Turn`
 
     el.querySelectorAll('.adv-sw-player-row').forEach((row, i) => {
@@ -351,12 +358,7 @@ function createGameplayScreen(players, mode) {
     const p = state.players[state.currentPlayer]
     const popup = document.createElement('div')
     popup.className = 'adv-sw-turn-popup'
-    popup.innerHTML = `
-      <div class="adv-sw-turn-content">
-        <span class="adv-sw-turn-popup-dot" style="background: ${p.color}"></span>
-        <span>${text || `${p.name}'s Turn`}</span>
-      </div>
-    `
+    popup.innerHTML = turnPopupHtml(p, text)
     mainPanel.appendChild(popup)
     requestAnimationFrame(() => popup.classList.add('adv-sw-popup-show'))
     setTimeout(() => {
@@ -587,6 +589,8 @@ function createGameplayScreen(players, mode) {
     el.appendChild(overlay)
     requestAnimationFrame(() => overlay.classList.add('adv-sw-popup-show'))
 
+    overlay.querySelector('.adv-sw-completion-btns').appendChild(createLeaderboardTextButton())
+
     onTap(overlay.querySelector('#adv-tb-round-next'), () => {
       overlay.classList.remove('adv-sw-popup-show')
       setTimeout(() => overlay.remove(), 300)
@@ -655,12 +659,7 @@ function createGameplayScreen(players, mode) {
     stopTimer()
     state.answering = true // block further answers
     trackGameComplete('adv-trivia-blitz', 'advanced', { playerCount: state.players.length, score: Math.max(...state.players.map(p => p.score)) })
-    recordScoresWithStatus({
-      gameId: 'adv-trivia-blitz',
-      runId: state.runId,
-      entries: state.players.map(p => ({ playerName: p.name, teamId: p.teamId, points: p.score })),
-      eventId: getScoreEventId(),
-    })
+    runScores.finish()
 
     if (fromQuit) {
       showCompletionScreen(fromQuit)
@@ -676,7 +675,7 @@ function createGameplayScreen(players, mode) {
       if (sorted[0].score === sorted[1]?.score) {
         heading = 'Tie Game!'
       } else {
-        heading = `${sorted[0].name} Wins!`
+        heading = `${escapeHtml(sorted[0].name)} Wins!`
       }
     } else if (fromQuit) {
       heading = 'Results'
@@ -706,8 +705,8 @@ function createGameplayScreen(players, mode) {
         <div class="adv-sw-completion-scores">
           ${state.players.map(p => `
             <div class="adv-sw-completion-row">
-              <span class="adv-sw-completion-dot" style="background: ${p.color}"></span>
-              <span class="adv-sw-completion-name">${p.name}</span>
+              <span class="adv-sw-completion-dot" style="${playerDotStyle(p)}"></span>
+              <span class="adv-sw-completion-name">${escapeHtml(p.name)}</span>
               <span class="adv-sw-completion-pts">${p.score} pts</span>
             </div>
           `).join('')}
@@ -799,7 +798,7 @@ function createGameplayScreen(players, mode) {
     const hasProgress = mode === 'topic'
       ? state.currentRound > 0 || state.questionIdx > 0
       : state.endlessAnswered > 0
-    if (!hasProgress) { stopTimer(); transitionTo(el, createIntroScreen()); return }
+    if (!hasProgress) { stopTimer(); runScores.discard(); transitionTo(el, createIntroScreen()); return }
 
     const popup = document.createElement('div')
     popup.className = 'adv-sw-completion-overlay'
@@ -821,6 +820,7 @@ function createGameplayScreen(players, mode) {
       setTimeout(() => { popup.remove(); if (!endlessSolo) startTimer() }, 300)
     })
     onTap(popup.querySelector('#adv-confirm-leave'), () => {
+      runScores.discard()
       transitionTo(el, createIntroScreen())
     })
   }

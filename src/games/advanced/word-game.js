@@ -13,10 +13,10 @@ import {
 import { addGradientBackground } from '../../utils/gradient-bg.js'
 import { createThemeToggle } from '../../utils/theme-toggle.js'
 import { createHelpButton } from '../../utils/help-overlay.js'
-import { createLeaderboardButton } from '../../utils/leaderboard-modal.js'
+import { createLeaderboardButton, createLeaderboardTextButton } from '../../utils/leaderboard-modal.js'
 import { renderTeamPlayerRows, commitTeams } from '../../utils/team-input.js'
-import { recordScoresWithStatus } from '../../utils/score-save-status.js'
-import { getScoreEventId } from '../../screens/advanced-play-mode.js'
+import { createRunScores } from '../../utils/score-save-status.js'
+import { escapeHtml, teamLineHtml, playerDotStyle, paintPlayerDot, turnPopupHtml, playerFillColor } from '../../utils/player-identity.js'
 import { typewriter } from '../../utils/typewriter.js'
 import { shuffleArray, transitionTo } from '../../utils/game-helpers.js'
 import { trackGameStart, trackGameComplete, trackGameQuit, trackPlayMoreRounds } from '../../utils/analytics.js'
@@ -142,6 +142,12 @@ function createGameplayScreen(players, totalRounds) {
     missedWords: [],  // track words players got wrong or ran out of guesses on
   }
 
+  const runScores = createRunScores({
+    gameId: 'adv-word-game',
+    runId: state.runId,
+    getPlayers: () => state.players,
+  })
+
   function currentWord() {
     return wordPool[state.wordIdx]
   }
@@ -190,8 +196,8 @@ function createGameplayScreen(players, totalRounds) {
         <div class="adv-wg-scorebar">
           ${state.players.map((p, i) => `
             <div class="adv-jp-score-chip ${i === 0 ? 'adv-jp-chip-active' : ''}" data-player="${i}" id="adv-wg-chip-${i}">
-              <span class="adv-jp-chip-dot" style="background: ${p.color}"></span>
-              <span class="adv-jp-chip-name">${p.name}</span>
+              <span class="adv-jp-chip-dot" style="${playerDotStyle(p)}"></span>
+              <span class="adv-jp-chip-name">${escapeHtml(p.name)}${teamLineHtml(p)}</span>
               <span class="adv-jp-chip-score" id="adv-wg-score-${i}">0</span>
             </div>
           `).join('')}
@@ -238,7 +244,7 @@ function createGameplayScreen(players, totalRounds) {
     healthFill.style.width = `${pct}%`
 
     // Color based on current player in multiplayer, health-based in solo
-    const playerColor = state.players[state.currentPlayer].color
+    const playerColor = playerFillColor(state.players[state.currentPlayer])
     if (isMultiplayer) {
       healthFill.style.background = playerColor
     } else {
@@ -573,7 +579,7 @@ function createGameplayScreen(players, totalRounds) {
     if (isMultiplayer) {
       const sorted = [...state.players].sort((a, b) => b.score - a.score)
       if (sorted[0].score !== sorted[1]?.score) {
-        heading = `${sorted[0].name} Wins! (${state.wordsTotal} Rounds)`
+        heading = `${escapeHtml(sorted[0].name)} Wins! (${state.wordsTotal} Rounds)`
       }
     }
 
@@ -587,8 +593,8 @@ function createGameplayScreen(players, totalRounds) {
         <div class="adv-sw-completion-scores">
           ${[...state.players].sort((a, b) => b.score - a.score).map(p => `
             <div class="adv-sw-completion-row">
-              <span class="adv-sw-completion-dot" style="background: ${p.color}"></span>
-              <span class="adv-sw-completion-name">${p.name}</span>
+              <span class="adv-sw-completion-dot" style="${playerDotStyle(p)}"></span>
+              <span class="adv-sw-completion-name">${escapeHtml(p.name)}</span>
               <span class="adv-sw-completion-pts">${p.score} pts</span>
             </div>
           `).join('')}
@@ -600,6 +606,7 @@ function createGameplayScreen(players, totalRounds) {
         </div>
       </div>
     `
+    prompt.querySelector('.adv-sw-completion-btns').appendChild(createLeaderboardTextButton())
     el.appendChild(prompt)
     requestAnimationFrame(() => prompt.classList.add('adv-sw-popup-show'))
 
@@ -642,6 +649,7 @@ function createGameplayScreen(players, totalRounds) {
       const scoreEl = el.querySelector(`#adv-wg-score-${i}`)
       if (scoreEl) scoreEl.textContent = p.score
     })
+    runScores.update()
   }
 
   function updateTurnDisplay() {
@@ -649,7 +657,7 @@ function createGameplayScreen(players, totalRounds) {
     const p = state.players[state.currentPlayer]
     const dot = el.querySelector('#adv-wg-turn-dot')
     const name = el.querySelector('#adv-wg-turn-name')
-    if (dot) dot.style.background = p.color
+    paintPlayerDot(dot, p)
     if (name) name.textContent = `${p.name}'s Turn`
 
     el.querySelectorAll('.adv-jp-score-chip').forEach((chip, i) => {
@@ -696,18 +704,13 @@ function createGameplayScreen(players, totalRounds) {
   function showCompletion(fromQuit = false) {
     state.phase = 'complete'
     trackGameComplete('adv-word-game', 'advanced', { playerCount: state.players.length, score: Math.max(...state.players.map(p => p.score)) })
-    recordScoresWithStatus({
-      gameId: 'adv-word-game',
-      runId: state.runId,
-      entries: state.players.map(p => ({ playerName: p.name, teamId: p.teamId, points: p.score })),
-      eventId: getScoreEventId(),
-    })
+    runScores.finish()
 
     const afterImpact = () => {
       let heading
       if (isMultiplayer) {
         const sorted = [...state.players].sort((a, b) => b.score - a.score)
-        heading = sorted[0].score === sorted[1]?.score ? 'Tie Game!' : `${sorted[0].name} Wins!`
+        heading = sorted[0].score === sorted[1]?.score ? 'Tie Game!' : `${escapeHtml(sorted[0].name)} Wins!`
       } else if (fromQuit) {
         heading = 'Results'
       } else {
@@ -724,8 +727,8 @@ function createGameplayScreen(players, totalRounds) {
           <div class="adv-sw-completion-scores">
             ${[...state.players].sort((a, b) => b.score - a.score).map(p => `
               <div class="adv-sw-completion-row">
-                <span class="adv-sw-completion-dot" style="background: ${p.color}"></span>
-                <span class="adv-sw-completion-name">${p.name}</span>
+                <span class="adv-sw-completion-dot" style="${playerDotStyle(p)}"></span>
+                <span class="adv-sw-completion-name">${escapeHtml(p.name)}</span>
                 <span class="adv-sw-completion-pts">${p.score} pts</span>
               </div>
             `).join('')}
@@ -821,6 +824,7 @@ function createGameplayScreen(players, totalRounds) {
 
   function confirmBack() {
     if (state.wordsCompleted === 0 && state.guessedLetters.size === 0) {
+      runScores.discard()
       transitionTo(el, createIntroScreen())
       return
     }
@@ -843,6 +847,7 @@ function createGameplayScreen(players, totalRounds) {
       setTimeout(() => popup.remove(), 300)
     })
     onTap(popup.querySelector('#adv-confirm-leave'), () => {
+      runScores.discard()
       transitionTo(el, createIntroScreen())
     })
   }
@@ -876,12 +881,7 @@ function createGameplayScreen(players, totalRounds) {
     const firstName = state.players[state.currentPlayer].name
     const popup = document.createElement('div')
     popup.className = 'adv-sw-turn-popup'
-    popup.innerHTML = `
-      <div class="adv-sw-turn-content">
-        <span class="adv-sw-turn-popup-dot" style="background: ${state.players[state.currentPlayer].color}"></span>
-        <span>${firstName} goes first!</span>
-      </div>
-    `
+    popup.innerHTML = turnPopupHtml(state.players[state.currentPlayer], `${firstName} goes first!`)
     el.querySelector('#adv-wg-main').appendChild(popup)
     requestAnimationFrame(() => popup.classList.add('adv-sw-popup-show'))
     setTimeout(() => {

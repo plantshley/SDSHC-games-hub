@@ -1,7 +1,8 @@
 /**
- * Score-save status pill.
+ * Score saving for the advanced games: live saves during play
+ * (createRunScores) and the save-status pill.
  *
- * Advanced games fire `recordScoresWithStatus(...)` on results. Per owner
+ * `finish()` saves the results through `recordScoresWithStatus(...)`. Per owner
  * preference (2026-06-19) the pill is ERROR-ONLY: a successful save (online) or
  * a safely-queued offline save shows NOTHING — only a genuine save failure
  * surfaces a small, non-blocking "Couldn't save score — tell an organizer" pill.
@@ -17,8 +18,8 @@
  * that won't settle until the network returns.
  */
 
-import { recordScores } from './leaderboard-api.js'
-import { getScoreSchoolId } from '../screens/advanced-play-mode.js'
+import { recordScores, discardRun } from './leaderboard-api.js'
+import { getScoreEventId, getScoreSchoolId } from '../screens/advanced-play-mode.js'
 
 // Only `error` is rendered today (success/offline are silent per owner
 // preference); the other entries are retained as the CSS-class map in case
@@ -67,21 +68,10 @@ const isOffline = () =>
   typeof navigator !== 'undefined' && navigator.onLine === false
 
 /**
- * In school play (no event running), every teamless entry is tagged with the
- * session's school, so the games don't each need to know about school play.
- */
-function withSessionSchool(payload) {
-  const schoolId = getScoreSchoolId()
-  if (!schoolId || !payload || !Array.isArray(payload.entries)) return payload
-  return { ...payload, entries: payload.entries.map(e => (e && !e.teamId ? { ...e, schoolId } : e)) }
-}
-
-/**
  * @param {{ gameId: string, runId: string, entries: Array, eventId: string|null }} payload
  * @returns {Promise<boolean>}
  */
-export function recordScoresWithStatus(payload) {
-  payload = withSessionSchool(payload)
+function recordScoresWithStatus(payload) {
   // Success + offline-queued saves are SILENT (owner preference); only a real
   // failure surfaces a pill. Offline writes still queue and replay on reconnect.
   if (isOffline()) {
@@ -98,4 +88,100 @@ export function recordScoresWithStatus(payload) {
       scheduleDismiss(pill, 6000)
       return false
     })
+}
+
+/* ─── Live scores ─── */
+
+// Longest a score change waits before it is saved, so a burst is one write.
+const LIVE_SAVE_MS = 1500
+
+// The game on screen, so the leaderboard can save its latest points on open.
+let activeRun = null
+
+/**
+ * Score saving for one run of a game. Call `update()` whenever points change,
+ * `finish()` once on results, and `discard()` when the player leaves and gives
+ * up their progress.
+ *
+ * Live saves need a team or a school: other scores never reach a leaderboard,
+ * so they are recorded only at the end. Going to another screen without
+ * finishing or leaving (idle reset, browser Back, the leaderboard's Admin link)
+ * settles the run with the points earned so far, the same as quitting. A closed
+ * tab keeps its points too, but its scores stay marked live.
+ *
+ * @param {{ gameId: string, runId: string, getPlayers: () => Array }} run
+ */
+export function createRunScores({ gameId, runId, getPlayers }) {
+  // Read now: an idle reset clears the session's play mode, and a save still
+  // waiting at that moment must keep its event.
+  const eventId = getScoreEventId()
+  const schoolId = getScoreSchoolId()
+  let timer = 0
+  let saved = ''
+  let done = false
+
+  const onLeaderboard = (entries) => entries.some(e => e.teamId || e.schoolId)
+
+  const payload = () => ({
+    gameId,
+    runId,
+    eventId,
+    entries: getPlayers().map(p => ({
+      playerName: p.name,
+      teamId: p.teamId,
+      ...(schoolId && !p.teamId ? { schoolId } : {}),
+      points: p.score,
+    })),
+  })
+
+  function save() {
+    clearTimeout(timer)
+    timer = 0
+    if (done) return
+    const { entries, ...rest } = payload()
+    if (!onLeaderboard(entries)) return
+    const points = entries.map(e => e.points).join()
+    if (points === saved || (!saved && entries.every(e => !e.points))) return
+    saved = points
+    recordScores({ ...rest, entries, live: true }).catch(err => console.error('live score save failed', err))
+  }
+
+  function close() {
+    clearTimeout(timer)
+    window.removeEventListener('hashchange', settle)
+    done = true
+    if (activeRun === run) activeRun = null
+  }
+
+  function settle() {
+    if (done) return
+    const { entries } = payload()
+    if (saved || (onLeaderboard(entries) && entries.some(e => e.points))) run.finish()
+    else close()
+  }
+
+  const run = {
+    save,
+    update() {
+      if (!done && !timer) timer = setTimeout(save, LIVE_SAVE_MS)
+    },
+    finish() {
+      if (done) return
+      close()
+      recordScoresWithStatus(payload())
+    },
+    discard() {
+      if (done) return
+      close()
+      if (saved) discardRun(runId).catch(err => console.error('discard run failed', err))
+    },
+  }
+  activeRun = run
+  window.addEventListener('hashchange', settle)
+  return run
+}
+
+/** Save the current game's points now instead of waiting for the next save. */
+export function flushLiveScores() {
+  if (activeRun) activeRun.save()
 }

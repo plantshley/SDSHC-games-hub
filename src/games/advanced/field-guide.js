@@ -14,8 +14,8 @@ import { createThemeToggle } from '../../utils/theme-toggle.js'
 import { createHelpButton } from '../../utils/help-overlay.js'
 import { createLeaderboardButton } from '../../utils/leaderboard-modal.js'
 import { renderTeamPlayerRows, commitTeams } from '../../utils/team-input.js'
-import { recordScoresWithStatus } from '../../utils/score-save-status.js'
-import { getScoreEventId } from '../../screens/advanced-play-mode.js'
+import { createRunScores } from '../../utils/score-save-status.js'
+import { escapeHtml, teamLineHtml, playerDotStyle, paintPlayerDot, turnPopupHtml } from '../../utils/player-identity.js'
 import { typewriter } from '../../utils/typewriter.js'
 import { shuffleArray, transitionTo } from '../../utils/game-helpers.js'
 import { trackGameStart, trackGameComplete, trackGameQuit, trackTopicSelect } from '../../utils/analytics.js'
@@ -366,6 +366,12 @@ function createGameplayScreen(players, selection) {
     shownImpactIds: new Set(),
   }
 
+  const runScores = createRunScores({
+    gameId: 'adv-field-guide',
+    runId: state.runId,
+    getPlayers: () => state.players,
+  })
+
   // Determine which topics to show in the sidebar. Randomized shows a single
   // static "All Topics" entry (its progress is the level pills); single & grouped
   // show their selected topic(s). Only grouped lets you tap to jump between them.
@@ -450,8 +456,8 @@ function createGameplayScreen(players, selection) {
           <div class="adv-sw-players" id="adv-fg-players">
             ${state.players.map((p, i) => `
               <div class="adv-sw-player-row" data-player="${i}">
-                <span class="adv-sw-player-dot" style="background: ${p.color}"></span>
-                <span class="adv-sw-player-name">${esc(p.name)}</span>
+                <span class="adv-sw-player-dot" style="${playerDotStyle(p)}"></span>
+                <span class="adv-sw-player-name">${escapeHtml(p.name)}${teamLineHtml(p)}</span>
                 <span class="adv-sw-player-score" id="adv-fg-pscore-${i}">0</span>
               </div>
             `).join('')}
@@ -524,6 +530,7 @@ function createGameplayScreen(players, selection) {
       const scoreEl = el.querySelector(`#adv-fg-pscore-${i}`)
       if (scoreEl) scoreEl.textContent = p.score
     })
+    runScores.update()
   }
 
   // ── Category Progress ──
@@ -610,7 +617,7 @@ function createGameplayScreen(players, selection) {
     const p = state.players[state.currentPlayer]
     const dot = el.querySelector('#adv-fg-turn-dot')
     const name = el.querySelector('#adv-fg-turn-name')
-    if (dot) dot.style.background = p.color
+    paintPlayerDot(dot, p)
     if (name) name.textContent = `${p.name}'s Turn`
   }
 
@@ -694,15 +701,9 @@ function createGameplayScreen(players, selection) {
 
   function showTurnPopup(onDone, text) {
     const p = state.players[state.currentPlayer]
-    const label = text || `${p.name}'s Turn`
     const popup = document.createElement('div')
     popup.className = 'adv-sw-turn-popup'
-    popup.innerHTML = `
-      <div class="adv-sw-turn-content">
-        <span class="adv-sw-turn-popup-dot" style="background: ${p.color}"></span>
-        <span>${esc(label)}</span>
-      </div>
-    `
+    popup.innerHTML = turnPopupHtml(p, text)
     mainEl.appendChild(popup)
     requestAnimationFrame(() => popup.classList.add('adv-sw-popup-show'))
     setTimeout(() => {
@@ -994,12 +995,7 @@ function createGameplayScreen(players, selection) {
   function showCompletion(fromQuit = false) {
     state.phase = 'complete'
     trackGameComplete('adv-field-guide', 'advanced', { playerCount: state.players.length, score: Math.max(...state.players.map(p => p.score)) })
-    recordScoresWithStatus({
-      gameId: 'adv-field-guide',
-      runId: state.runId,
-      entries: state.players.map(p => ({ playerName: p.name, teamId: p.teamId, points: p.score })),
-      eventId: getScoreEventId(),
-    })
+    runScores.finish()
 
     function afterImpact() {
       const sorted = [...state.players].sort((a, b) => b.score - a.score)
@@ -1032,7 +1028,7 @@ function createGameplayScreen(players, selection) {
           <div class="adv-sw-completion-scores">
             ${sorted.map(p => `
               <div class="adv-sw-completion-row">
-                <span class="adv-sw-completion-dot" style="background: ${p.color}"></span>
+                <span class="adv-sw-completion-dot" style="${playerDotStyle(p)}"></span>
                 <span class="adv-sw-completion-name">${esc(p.name)}</span>
                 <span class="adv-sw-completion-pts">${p.score} pts</span>
               </div>
@@ -1197,6 +1193,7 @@ function createGameplayScreen(players, selection) {
   function confirmBack() {
     if (state.round === 0 && state.phase === 'viewing' && state.cluesRevealed === 0) {
       cancelled = true
+      runScores.discard()
       transitionTo(el, createIntroScreen())
       return
     }
@@ -1219,6 +1216,7 @@ function createGameplayScreen(players, selection) {
       setTimeout(() => popup.remove(), 300)
     })
     onTap(popup.querySelector('#adv-confirm-leave'), () => {
+      runScores.discard()
       cancelled = true
       transitionTo(el, createIntroScreen())
     })

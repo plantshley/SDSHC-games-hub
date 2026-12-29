@@ -13,7 +13,11 @@
  * flips it, switching tabs moves it to that tab's default; once flipped, the
  * choice carries across tabs. Reopening the modal resets it.
  *
- * Only approved teams and approved schools appear. `getLeaderboard` also
+ * The board is live: it repaints whenever a score, team, school, or roster
+ * changes on any device, and the game in progress saves its latest points when
+ * the modal opens.
+ *
+ * Only approved teams and approved schools appear. The data layer also
  * supports a `month` scope, but no tab surfaces it today.
  *
  * Footer has a small "Admin" link that navigates to #advanced/admin.
@@ -22,10 +26,24 @@
 import {
   getActiveEventId,
   getEventById,
-  getLeaderboard,
+  watchLeaderboard,
 } from './leaderboard-api.js'
+import { flushLiveScores } from './score-save-status.js'
 import { navigateRaw } from '../router.js'
 import { onTap } from './tap.js'
+
+/**
+ * A labeled button that opens the leaderboard, for the overlays between rounds
+ * (they cover the trophy button in the top bar).
+ * @returns {HTMLButtonElement}
+ */
+export function createLeaderboardTextButton() {
+  const btn = document.createElement('button')
+  btn.className = 'adv-sw-comp-btn'
+  btn.textContent = 'Leaderboard'
+  onTap(btn, showLeaderboardModal)
+  return btn
+}
 
 /**
  * @returns {HTMLButtonElement}
@@ -46,10 +64,13 @@ export function createLeaderboardButton() {
   return btn
 }
 
+const LOADING_HTML = `<div class="adv-lb-loading">Loading…</div>`
+
 async function showLeaderboardModal() {
   // Prevent duplicates
   const existing = document.querySelector('.adv-lb-overlay')
-  if (existing) existing.remove()
+  if (existing) existing.dismiss()
+  flushLiveScores()
 
   const activeEventId = getActiveEventId()
   // A failed read (offline, cold cache) still opens the modal on All-Time.
@@ -79,7 +100,6 @@ async function showLeaderboardModal() {
   let groupBy = tabs[0].groupBy
   let groupByPicked = false
   let currentTab = tabs[0].key
-  let renderSeq = 0
 
   overlay.innerHTML = `
     <div class="adv-lb-card">
@@ -99,7 +119,7 @@ async function showLeaderboardModal() {
         `).join('')}
       </div>
       <div class="adv-lb-body" id="adv-lb-body">
-        <div class="adv-lb-loading">Loading…</div>
+        ${LOADING_HTML}
       </div>
       <div class="adv-lb-footer">
         <span class="adv-lb-hint" title="Team and school names submitted by players are hidden until an admin approves them.">${'ℹ'} Pending names are hidden</span>
@@ -115,9 +135,15 @@ async function showLeaderboardModal() {
   const dismiss = () => {
     if (dismissed) return
     dismissed = true
+    stopWatching()
+    clearTimeout(emptyTimer)
+    window.removeEventListener('hashchange', dismiss)
     overlay.classList.remove('adv-lb-show')
     setTimeout(() => overlay.remove(), 250)
   }
+  overlay.dismiss = dismiss
+  // An idle reset leaves the page; don't keep a live board open over the intro.
+  window.addEventListener('hashchange', dismiss)
 
   onTap(overlay.querySelector('.adv-lb-close'), (e) => {
     e.stopPropagation()
@@ -144,36 +170,34 @@ async function showLeaderboardModal() {
     })
   }
 
-  async function renderTab(key) {
-    const tab = tabs.find(t => t.key === key) || tabs[0]
-    const kind = groupBy
-    // A slow read for an earlier tab/toggle must not overwrite a newer one.
-    const seq = ++renderSeq
+  // Latest data from watchLeaderboard; null until the first load.
+  let getRows = null
+  let fromCache = true
+  let painted = ''
+  // Set once an empty board counts as empty rather than still loading.
+  let trustEmpty = false
+
+  function paint(html) {
+    if (html === painted) return
+    painted = html
+    body.innerHTML = html
+  }
+
+  function renderTab() {
+    const tab = tabs.find(t => t.key === currentTab) || tabs[0]
     paintGroupBy()
-    body.innerHTML = `<div class="adv-lb-loading">Loading…</div>`
-    const args = tab.scope === 'all'
-      ? { scope: 'all', groupBy: kind }
-      : { scope: tab.scope, eventId: activeEventId, groupBy: kind }
-    let rows
-    try {
-      rows = await getLeaderboard(args)
-    } catch (err) {
-      console.error('leaderboard load failed', err)
-      if (seq === renderSeq) {
-        body.innerHTML = `<div class="adv-lb-empty">Couldn't load the leaderboard. Check the connection and try again.</div>`
-      }
-      return
-    }
-    if (seq !== renderSeq) return
-
-    if (!rows.length) {
-      body.innerHTML = kind === 'school'
+    if (!getRows) return
+    const rows = getRows({ scope: tab.scope, eventId: activeEventId, groupBy })
+    if (rows.length) {
+      paint(renderStyle(tab.style, rows, groupBy))
+    } else if (fromCache && !trustEmpty && navigator.onLine !== false) {
+      // The cache has nothing, but the server hasn't answered yet.
+      paint(LOADING_HTML)
+    } else {
+      paint(groupBy === 'school'
         ? `<div class="adv-lb-empty">No school scores yet. A team counts toward its school once it's approved and linked to an approved school.</div>`
-        : `<div class="adv-lb-empty">No scores yet for this view.</div>`
-      return
+        : `<div class="adv-lb-empty">No scores yet for this view.</div>`)
     }
-
-    body.innerHTML = renderStyle(tab.style, rows, kind)
   }
 
   overlay.querySelectorAll('.adv-lb-tab').forEach(tabBtn => {
@@ -183,7 +207,7 @@ async function showLeaderboardModal() {
       tabBtn.classList.add('adv-lb-tab-active')
       currentTab = tabBtn.dataset.tab
       if (!groupByPicked) groupBy = (tabs.find(t => t.key === currentTab) || tabs[0]).groupBy
-      renderTab(currentTab)
+      renderTab()
     })
   })
 
@@ -194,11 +218,26 @@ async function showLeaderboardModal() {
       if (groupBy === btn.dataset.groupby) return
       groupByPicked = true
       groupBy = btn.dataset.groupby
-      renderTab(currentTab)
+      renderTab()
     })
   })
 
-  renderTab(currentTab)
+  renderTab()
+  const emptyTimer = setTimeout(() => {
+    trustEmpty = true
+    renderTab()
+  }, 4000)
+  const stopWatching = watchLeaderboard(
+    (rowsFor, meta) => {
+      getRows = rowsFor
+      fromCache = meta.fromCache
+      renderTab()
+    },
+    (err) => {
+      console.error('leaderboard load failed', err)
+      if (!getRows) paint(`<div class="adv-lb-empty">Couldn't load the leaderboard. Check the connection and try again.</div>`)
+    }
+  )
 }
 
 /* ─── Leaderboard render styles ─── */

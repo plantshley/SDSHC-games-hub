@@ -17,6 +17,7 @@ import { attachCombobox } from './combobox.js'
 import { suggestSchool } from './school-match.js'
 import { listApprovedSchools, getOrCreateSchool } from './leaderboard-api.js'
 import { normalizeName } from './leaderboard-shared.js'
+import { getTeamColors } from './team-colors.js'
 import { isClean } from './profanity.js'
 
 const NONE = { value: null, label: 'None' }
@@ -28,10 +29,10 @@ const UNAPPROVED_LABEL = 'School awaiting approval'
 /**
  * @param {Object} [opts]
  * @param {string} [opts.inputClass] - class for the text input (matches the host form)
- * @param {(value: { schoolId: string|null, schoolName: string }) => void} [opts.onChange]
+ * @param {(value: { schoolId: string|null, schoolName: string, colors: { color1: string, color2: string }|null }) => void} [opts.onChange]
  * @returns {{
  *   el: HTMLElement,
- *   getValue: () => { schoolId: string|null, schoolName: string },
+ *   getValue: () => { schoolId: string|null, schoolName: string, colors: { color1: string, color2: string }|null },
  *   setValue: (school: { id: string, name?: string, pending?: boolean }|null, manual?: boolean) => void,
  *   suggestFrom: (teamName: string) => void,
  *   commit: () => Promise<void>,
@@ -144,7 +145,12 @@ export function createSchoolPicker({ inputClass = 'adv-roster-input', onChange }
   }
 
   function getValue() {
-    return { schoolId: selected ? selected.id : null, schoolName: selected ? selected.name : '' }
+    return {
+      schoolId: selected ? selected.id : null,
+      schoolName: selected ? selected.name : '',
+      // The colors the school has on leaderboards, for a new team to start from.
+      colors: selected ? getTeamColors(schools.find(s => s.id === selected.id) || selected) : null,
+    }
   }
 
   function suggestFrom(teamName) {

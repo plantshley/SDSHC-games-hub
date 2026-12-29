@@ -66,16 +66,35 @@ service cloud.firestore {
 
     // ── Scores ─────────────────────────────────────────────────────────────
     // Public read. Anyone can create a score (kiosk play is unauthenticated),
-    // with a points value clamped to a sane range. No client edits/deletes —
-    // re-tagging (merge) and removal are admin-only.
+    // with a points value clamped to a sane range.
+    //
+    // A score marked `live` belongs to a game still being played: the kiosk
+    // updates its points as the game goes, settles it with `live: false`, or
+    // deletes it when the player leaves. Nothing else about it can change, and
+    // a settled score is admin-only again. Accepted soft spot: kiosk play is
+    // unauthenticated, so any client can edit a score while it is live. There
+    // is no time limit because a kiosk that was offline replays its updates
+    // whenever it reconnects. A game whose tab was closed stays live.
     match /scores/{scoreId} {
+      function saneScore() {
+        return request.resource.data.points is int
+          && request.resource.data.points >= -100000
+          && request.resource.data.points <= 100000
+          && request.resource.data.get('live', false) is bool;
+      }
+      function isLive() {
+        return resource.data.get('live', false) == true;
+      }
       allow read: if true;
       allow create: if request.resource.data.gameId is string
         && request.resource.data.runId is string
-        && request.resource.data.points is int
-        && request.resource.data.points >= -100000
-        && request.resource.data.points <= 100000;
-      allow update, delete: if isAdmin();
+        && saneScore();
+      allow update: if isAdmin()
+        || (isLive()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points', 'ts', 'live'])
+          && request.resource.data.ts is number
+          && saneScore());
+      allow delete: if isAdmin() || isLive();
     }
 
     // ── Admins ─────────────────────────────────────────────────────────────

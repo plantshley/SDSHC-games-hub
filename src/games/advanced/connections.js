@@ -15,8 +15,8 @@ import { createThemeToggle } from '../../utils/theme-toggle.js'
 import { createHelpButton } from '../../utils/help-overlay.js'
 import { createLeaderboardButton } from '../../utils/leaderboard-modal.js'
 import { renderTeamPlayerRows, commitTeams } from '../../utils/team-input.js'
-import { recordScoresWithStatus } from '../../utils/score-save-status.js'
-import { getScoreEventId } from '../../screens/advanced-play-mode.js'
+import { createRunScores } from '../../utils/score-save-status.js'
+import { escapeHtml, teamLineHtml, playerDotStyle, paintPlayerDot, turnPopupHtml, playerFillColor } from '../../utils/player-identity.js'
 import { typewriter } from '../../utils/typewriter.js'
 import { shuffleArray, transitionTo } from '../../utils/game-helpers.js'
 import { trackGameStart, trackGameComplete, trackGameQuit, trackTopicSelect } from '../../utils/analytics.js'
@@ -210,6 +210,12 @@ function createGameplayScreen(players, rounds) {
     timerInterval: null,
   }
 
+  const runScores = createRunScores({
+    gameId: 'adv-connections',
+    runId: state.runId,
+    getPlayers: () => state.players,
+  })
+
   const puzzle = () => state.rounds[state.currentRound]
 
   // Build board from puzzle
@@ -261,7 +267,7 @@ function createGameplayScreen(players, rounds) {
     timerFill.style.width = `${pct}%`
 
     if (isMultiplayer) {
-      timerFill.style.background = state.players[state.currentPlayer].color
+      timerFill.style.background = playerFillColor(state.players[state.currentPlayer])
       timerBar.classList.remove('adv-tb-timer-green', 'adv-tb-timer-yellow', 'adv-tb-timer-red')
     } else {
       timerFill.style.background = ''
@@ -357,13 +363,14 @@ function createGameplayScreen(players, rounds) {
       const scoreEl = el.querySelector(`#adv-cn-pscore-${i}`)
       if (scoreEl) scoreEl.textContent = p.score
     })
+    runScores.update()
   }
 
   function updateTurnDisplay() {
     if (!isMultiplayer) return
     const dot = el.querySelector('#adv-cn-turn-dot')
     const name = el.querySelector('#adv-cn-turn-name')
-    if (dot) dot.style.background = state.players[state.currentPlayer].color
+    paintPlayerDot(dot, state.players[state.currentPlayer])
     if (name) name.textContent = `${state.players[state.currentPlayer].name}'s Turn`
   }
 
@@ -538,19 +545,14 @@ function createGameplayScreen(players, rounds) {
     }
     state.currentPlayer = (state.currentPlayer + 1) % state.players.length
     updateTurnDisplay()
-    showTurnPopup(() => { state.phase = 'selecting'; startTimer() }, `${esc(state.players[state.currentPlayer].name)}'s Turn`)
+    showTurnPopup(() => { state.phase = 'selecting'; startTimer() }, `${state.players[state.currentPlayer].name}'s Turn`)
   }
 
   function showTurnPopup(callback, message) {
     const popup = document.createElement('div')
     popup.className = 'adv-sw-turn-popup'
     const p = state.players[state.currentPlayer]
-    popup.innerHTML = `
-      <div class="adv-sw-turn-content">
-        <span class="adv-sw-turn-popup-dot" style="background: ${p.color}"></span>
-        <span>${message}</span>
-      </div>
-    `
+    popup.innerHTML = turnPopupHtml(p, message)
     mainEl.appendChild(popup)
     requestAnimationFrame(() => popup.classList.add('adv-sw-popup-show'))
 
@@ -640,7 +642,7 @@ function createGameplayScreen(players, rounds) {
     state.phase = 'selecting'
 
     if (isMultiplayer) {
-      showTurnPopup(() => { startTimer() }, `${esc(state.players[state.currentPlayer].name)} goes first!`)
+      showTurnPopup(() => { startTimer() }, `${state.players[state.currentPlayer].name} goes first!`)
     } else {
       startTimer()
     }
@@ -724,12 +726,7 @@ function createGameplayScreen(players, rounds) {
 
     state.phase = 'complete'
     trackGameComplete('adv-connections', 'advanced', { playerCount: state.players.length, score: Math.max(...state.players.map(p => p.score)) })
-    recordScoresWithStatus({
-      gameId: 'adv-connections',
-      runId: state.runId,
-      entries: state.players.map(p => ({ playerName: p.name, teamId: p.teamId, points: p.score })),
-      eventId: getScoreEventId(),
-    })
+    runScores.finish()
     const sorted = [...state.players].sort((a, b) => b.score - a.score)
     const winner = sorted[0]
     const isTie = isMultiplayer && sorted.length > 1 && sorted[0].score === sorted[1].score
@@ -758,7 +755,7 @@ function createGameplayScreen(players, rounds) {
         <div class="adv-sw-completion-scores">
           ${sorted.map(p => `
             <div class="adv-sw-completion-row">
-              <span class="adv-sw-completion-dot" style="background: ${p.color}"></span>
+              <span class="adv-sw-completion-dot" style="${playerDotStyle(p)}"></span>
               <span class="adv-sw-completion-name">${esc(p.name)}</span>
               <span class="adv-sw-completion-pts">${p.score} pts</span>
             </div>
@@ -863,8 +860,8 @@ function createGameplayScreen(players, rounds) {
           <div class="adv-sw-players" id="adv-cn-scores">
             ${state.players.map((p, i) => `
               <div class="adv-sw-player-row" data-player="${i}">
-                <span class="adv-sw-player-dot" style="background: ${p.color}"></span>
-                <span class="adv-sw-player-name">${esc(p.name)}</span>
+                <span class="adv-sw-player-dot" style="${playerDotStyle(p)}"></span>
+                <span class="adv-sw-player-name">${escapeHtml(p.name)}${teamLineHtml(p)}</span>
                 <span class="adv-sw-player-score" id="adv-cn-pscore-${i}">0</span>
               </div>
             `).join('')}
@@ -924,7 +921,7 @@ function createGameplayScreen(players, rounds) {
   function confirmBack() {
     // No progress — leave immediately
     const hasProgress = state.currentRound > 0 || state.solvedGroups.length > 0 || state.mistakesThisRound > 0
-    if (!hasProgress) { cleanup(); transitionTo(el, createIntroScreen()); return }
+    if (!hasProgress) { cleanup(); runScores.discard(); transitionTo(el, createIntroScreen()); return }
 
     stopTimer()
     const prevPhase = state.phase
@@ -951,6 +948,7 @@ function createGameplayScreen(players, rounds) {
       if (prevPhase === 'selecting') startTimer()
     })
     onTap(popup.querySelector('#adv-cn-leave'), () => {
+      runScores.discard()
       cleanup()
       transitionTo(el, createIntroScreen())
     })
@@ -974,7 +972,7 @@ function createGameplayScreen(players, rounds) {
   // First player popup
   if (isMultiplayer) {
     state.phase = 'selecting'
-    showTurnPopup(() => { startTimer() }, `${esc(state.players[state.currentPlayer].name)} goes first!`)
+    showTurnPopup(() => { startTimer() }, `${state.players[state.currentPlayer].name} goes first!`)
   } else {
     startTimer()
   }

@@ -135,6 +135,7 @@ src/
     leaderboard-api.js   # leaderboard data layer (Promise-returning; localStorage today, Firestore-ready)
     leaderboard-modal.js # createLeaderboardButton() trophy + modal with tabs
     team-input.js        # shared player+team input rows for advanced game intros
+    player-identity.js   # player dots in team colors, "Team · School" lines, turn popup markup, escapeHtml
     team-colors.js       # team accent palette, deterministic fallback, swatch picker
     profanity.js         # isClean(name) wordlist filter for team-name submissions
     leaderboard-shared.js # pure logic both backends share: team identity, roster join, aggregation
@@ -346,7 +347,8 @@ sdshc-lb-session-school {id, name} (sessionStorage: the school a 'school' sessio
 ### Schools
 
 - **Schools** (`/schools`): `{ name, normalized, status: pending | approved, color1?, color2? }`. Admin-added schools are approved immediately; schools added from a kiosk ("Add new school" in the picker) are pending and never appear on leaderboards or in kiosk search until approved. Roster lists show a pending school's name with a pending pill; the game-intro dropdown never does. Admin sets a school's leaderboard colors with its Colors button (same `getTeamColors` fallback as teams). There is no Hide for schools; delete one instead (the code still treats a legacy `hidden` status as invisible).
-- **Team suggestions:** the kiosk roster screen and the game-intro dropdown list teams approved for **this event or another session of its Day** (`dayApprovedTeamIds`; game intros mark the Day extras `listed`). Approval stays per session: picking a Day team adds it to this session as pending. The admin Manage Teams modal lists more broadly (approved statewide or on any event, `selectableTeams`) so admins can pre-register returning teams. Picking a team fills in its school and colors.
+- **Team suggestions:** the kiosk roster screen and the game-intro dropdown list teams approved for **this event's Day** (`dayApprovedTeamIds`). The admin Manage Teams modal lists more broadly (approved statewide or on any event, `selectableTeams`) so admins can pre-register returning teams. Picking a team fills in its school and colors.
+- **Team colors start on the school's colors** on the roster screen and in Manage Teams, until someone picks colors by hand. A team typed on a game intro gets its auto-matched school's colors.
 - **Team identity is name + school** (`team.schoolId`, optional). "Team 1" at two schools is two teams. `renameTeam` and `setTeamSchool` merge only on a same-name, same-school collision. Shared logic lives in [leaderboard-shared.js](src/utils/leaderboard-shared.js) (`resolveTeamIdentity`).
 - **How a team gets its school:**
   - Roster screen and admin Manage Teams modal: the school picker ([school-picker.js](src/utils/school-picker.js)) starts on None, fuzzy-suggests a school as the team name is typed ([school-match.js](src/utils/school-match.js)), and stops suggesting once someone picks by hand. What it shows is saved (`getOrCreateTeam(name, colors, { schoolId })`).
@@ -356,7 +358,9 @@ sdshc-lb-session-school {id, name} (sessionStorage: the school a 'school' sessio
 
 ### Sessions (Day board)
 
-An event can be split into **sessions** from the admin event creator ("+ Split into sessions"). Each session is its own event doc (`{ name, session, dayId, … }`) for joining, rosters, and the Session board, and displays as "Event · Session" (`eventLabel`). Sessions made in one "Create sessions" share a `dayId` and form one **Day** (`eventDayKey` / `dayEventIds` in [leaderboard-shared.js](src/utils/leaderboard-shared.js)), whatever their start dates, "Open now", or Starts edits. Older sessions without a `dayId` fall back to matching normalized event name plus local start date (`scheduledStart` first). `getLeaderboard({ scope: 'day', eventId })` aggregates the Day, checking each score against its own session's roster. An event with no session is a Day of one.
+An event can be split into **sessions** from the admin event creator ("+ Split into sessions"). Each session is its own event doc (`{ name, session, dayId, … }`) for joining, rosters, and the Session board, and displays as "Event · Session" (`eventLabel`). Sessions made in one "Create sessions" share a `dayId` and form one **Day** (`eventDayKey` / `dayEventIds` in [leaderboard-shared.js](src/utils/leaderboard-shared.js)), whatever their start dates, "Open now", or Starts edits. Older sessions without a `dayId` fall back to matching normalized event name plus local start date (`scheduledStart` first). `getLeaderboard({ scope: 'day', eventId })` aggregates the Day. An event with no session is a Day of one.
+
+**One roster per Day.** Each event doc still stores its own `roster`, and `dayRoster` merges them when read: approved in any session counts as approved in all. Remove and unapprove write to every session of the Day (so the kiosk roster shows ✕ only for teams no other session lists), and `deleteEvent` copies the merged roster to a remaining session first.
 
 Session creator rules: a blank (or past) Starts opens the session now; a blank Ends closes a session when the next later-starting one starts; sessions may overlap (concurrent sessions or events are allowed, and devices then ask players which one they're at). Refusals (missing names, duplicate session names, an end before its start) show inline under the creator.
 
@@ -378,7 +382,11 @@ Firestore rules deploy from the CLI: `firebase deploy --only firestore:rules` ([
 
 ### Game-side integration
 
-Every advanced game's intro renders player rows via `team-input.js`. In team mode, each row pairs a player-name input with a school/team dropdown sourced from the event's approved roster, or with no event, this session's teams plus statewide-approved teams (free-typing a new name adds it as pending). The dropdown list grows wider than its field when a "Team · School" label needs it. In casual mode the team line is hidden and `teamId` stays null. On results, the game calls `recordScoresWithStatus({ gameId, runId, entries, eventId: getScoreEventId() })` ([src/utils/score-save-status.js](src/utils/score-save-status.js)) — a wrapper around `recordScores` that shows a small non-blocking save-status pill (saving / saved / saved-offline / failed) so players get feedback, with a per-run UUID for idempotency.
+Every advanced game's intro renders player rows via `team-input.js`. In team mode, each row pairs a player-name input with a school/team dropdown sourced from the event's approved roster, or with no event, this session's teams plus statewide-approved teams (free-typing a new name adds it as pending). The dropdown list grows wider than its field when a "Team · School" label needs it. In casual mode the team line is hidden and `teamId` stays null. Name fields start blank: what someone types is kept in `player.typedName`, and `assignPlayerNames` ([player-identity.js](src/utils/player-identity.js)) sets `player.name` to that, else the team's name (numbered when teammates also left theirs blank, with only the school on the line below), else "Player N". Each game creates one `createRunScores({ gameId, runId, getPlayers })` per run ([src/utils/score-save-status.js](src/utils/score-save-status.js)) and calls `update()` when a score changes, `finish()` at the results screen, and `discard()` when players leave. Any other route change (idle reset, browser Back) settles the run with the points earned so far.
+
+**Live scores:** `update()` saves score docs with `live: true` (throttled, and only when a player has a team or school), and `finish()` settles them with `live: false`. `firestore.rules` lets a kiosk change or delete a score only while it is live, so deploy the rules before a site build that depends on them. The leaderboard modal stays current through `watchLeaderboard`.
+
+**Player colors and team lines** come from [player-identity.js](src/utils/player-identity.js): team colors on player dots (teammates get different arrangements of the same two colors), and "Team · School" under names in turn popups and score rows. Use its `escapeHtml` for any name placed in HTML.
 
 ## Responsive Layout
 

@@ -23,7 +23,7 @@
  *   /teams/{teamId}    { name, normalized, status, schoolId?, color1, color2, createdAt, createdByKiosk }
  *   /schools/{id}      { name, normalized, status, createdAt, createdByKiosk }
  *   /events/{eventId}  { name, session?, startedAt, scheduledStart, endedAt, status, roster: [...] }
- *   /scores/{scoreId}  { runId, ts, gameId, playerName, teamId, schoolId?, points, eventId, kioskId }
+ *   /scores/{scoreId}  { runId, ts, gameId, playerName, teamId, schoolId?, points, eventId, kioskId, live? }
  */
 
 import {
@@ -39,6 +39,8 @@ import {
   orderBy,
   limit as fbLimit,
   writeBatch,
+  onSnapshot,
+  arrayUnion,
 } from 'firebase/firestore'
 import { getDb } from '../firebase/init.js'
 import { getGamePar } from '../data/advanced-game-registry.js'
@@ -49,6 +51,8 @@ import {
   joinRoster,
   resolveTeamIdentity,
   aggregateLeaderboard,
+  dayEventIds,
+  dayRoster,
 } from './leaderboard-shared.js'
 
 const K_ACTIVE = 'sdshc-lb-active-event'
@@ -139,9 +143,9 @@ export function getKioskId() {
  * Look up a team by name + school; return it if found (any status), else
  * create one with status "pending". See `resolveTeamIdentity` in
  * leaderboard-shared.js for how `schoolId` and `autoMatch` pick the team.
- * `colors` sets the accent pair on creation; omitted → deterministic pair
- * derived from the new id. Existing teams are returned unchanged (colors never
- * overwritten here).
+ * `colors` sets the accent pair on creation; omitted → the matched school's
+ * colors, or with no school a deterministic pair derived from the new id.
+ * Existing teams are returned unchanged (colors never overwritten here).
  *
  * Offline caveat: the name lookup only sees teams already in the local cache,
  * so two devices inventing the same name offline can create duplicates — clean
@@ -154,7 +158,7 @@ export async function getOrCreateTeam(name, colors, { schoolId = null, autoMatch
   const norm = normalizeName(cleaned)
   const [sameName, schools] = await Promise.all([
     teamsNamed(norm),
-    autoMatch ? readAll(C_SCHOOLS) : [],
+    autoMatch || (schoolId && !colors) ? readAll(C_SCHOOLS) : [],
   ])
   const resolved = resolveTeamIdentity({ name: cleaned, teams: sameName, schools, schoolId, autoMatch })
   const existing = resolved.existing
@@ -163,7 +167,10 @@ export async function getOrCreateTeam(name, colors, { schoolId = null, autoMatch
   }
 
   const id = genId()
-  const picked = colors && colors.color1 && colors.color2 ? colors : deriveTeamColors(id)
+  const school = schools.find(s => s.id === resolved.schoolId)
+  const picked = colors && colors.color1 && colors.color2 ? colors
+    : school ? getTeamColors(school)
+    : deriveTeamColors(id)
   const newTeam = {
     name: cleaned,
     normalized: norm,
@@ -611,9 +618,15 @@ export async function setEventEndsAt(id, endsAt) {
 }
 
 /**
- * Delete an event AND all its tagged scores.
+ * Delete an event AND all its tagged scores. A session's teams move to another
+ * session of its Day first, since the Day shares one roster.
  */
 export async function deleteEvent(id) {
+  const events = await readAll(C_EVENTS)
+  const sibling = dayEventIds(events, id).find(other => other !== id)
+  if (sibling) {
+    await settleWrite(updateDoc(doc(getDb(), C_EVENTS, sibling), { roster: dayRoster(events, sibling) }))
+  }
   await settleWrite(deleteDoc(doc(getDb(), C_EVENTS, id)))
 
   const scoreSnap = await getDocs(
@@ -634,24 +647,38 @@ async function updateEvent(id, patch) {
 
 /* ─── Event Rosters (array field on the event doc) ─── */
 
+// Sessions of one Day share a roster, merged at read time (dayRoster in
+// leaderboard-shared.js). Adding or approving writes only the session at hand;
+// removing or unapproving has to reach every session that lists the team.
+
 export async function addTeamToEventRoster(eventId, teamId) {
   const ev = await readDoc(C_EVENTS, eventId)
   if (!ev) throw new Error('Event not found')
   const roster = ev.roster || []
   if (roster.find(r => r.teamId === teamId)) return ev
-  roster.push({ teamId, status: 'pending', addedAt: Date.now() })
+  const entry = { teamId, status: 'pending', addedAt: Date.now() }
+  // arrayUnion appends on the server, so several devices adding teams at once
+  // can't overwrite each other's. (Two adding the SAME team can leave two
+  // entries; dayRoster merges them.)
   // settleWrite: don't hang on the roster write offline — the cache reflects it
   // immediately (so getEventRoster reads it back) and it replays on reconnect.
-  await settleWrite(updateDoc(doc(getDb(), C_EVENTS, eventId), { roster }))
-  return { ...ev, roster }
+  await settleWrite(updateDoc(doc(getDb(), C_EVENTS, eventId), { roster: arrayUnion(entry) }))
+  return { ...ev, roster: [...roster, entry] }
 }
 
 export async function removeTeamFromEventRoster(eventId, teamId) {
-  const ev = await readDoc(C_EVENTS, eventId)
-  if (!ev) throw new Error('Event not found')
-  const roster = (ev.roster || []).filter(r => r.teamId !== teamId)
-  await settleWrite(updateDoc(doc(getDb(), C_EVENTS, eventId), { roster }))
-  return { ...ev, roster }
+  await updateDayRosters(eventId, teamId, roster => roster.filter(r => r.teamId !== teamId))
+}
+
+/** Apply `change` to the roster of each session in the Day that lists the team. */
+async function updateDayRosters(eventId, teamId, change) {
+  const events = await readAll(C_EVENTS)
+  const ids = dayEventIds(events, eventId)
+  if (ids.length === 0) throw new Error('Event not found')
+  for (const ev of events) {
+    if (!ids.includes(ev.id) || !(ev.roster || []).some(r => r.teamId === teamId)) continue
+    await settleWrite(updateDoc(doc(getDb(), C_EVENTS, ev.id), { roster: change(ev.roster) }))
+  }
 }
 
 export async function approveTeamForEvent(eventId, teamId) {
@@ -659,7 +686,8 @@ export async function approveTeamForEvent(eventId, teamId) {
 }
 
 export async function unapproveTeamForEvent(eventId, teamId) {
-  return updateRosterEntry(eventId, teamId, { status: 'pending' })
+  await updateDayRosters(eventId, teamId, roster =>
+    roster.map(r => (r.teamId === teamId ? { ...r, status: 'pending' } : r)))
 }
 
 async function updateRosterEntry(eventId, teamId, patch) {
@@ -677,13 +705,16 @@ async function updateRosterEntry(eventId, teamId, patch) {
 }
 
 /**
- * Returns the event's roster joined to team records.
+ * Returns the event's roster (shared by every session of its Day) joined to
+ * team records.
  */
 export async function getEventRoster(eventId) {
-  const ev = await readDoc(C_EVENTS, eventId)
-  if (!ev) return []
-  const [teams, schools] = await Promise.all([readAll(C_TEAMS), readAll(C_SCHOOLS)])
-  return joinRoster(ev, teams, schools, getTeamColors)
+  const [events, teams, schools] = await Promise.all([
+    readAll(C_EVENTS),
+    readAll(C_TEAMS),
+    readAll(C_SCHOOLS),
+  ])
+  return joinRoster({ roster: dayRoster(events, eventId) }, teams, schools, getTeamColors)
 }
 
 /* ─── Per-kiosk active event (device-local) ─── */
@@ -699,15 +730,49 @@ export function setActiveEventId(eventId) {
 
 /* ─── Scores ─── */
 
+// Runs this page has written: runId → { state: 'live' | 'final', count }.
+const runs = new Map()
+
 /**
- * Record per-player scores from a completed run. Idempotent via deterministic
- * doc ids (`{runId}__{i}`): re-calling with the same runId overwrites the same
- * docs instead of duplicating. A guard read short-circuits the common repeat.
+ * Record per-player scores for a run. Idempotent via deterministic doc ids
+ * (`{runId}__{i}`): re-calling with the same runId overwrites the same docs
+ * instead of duplicating. A guard read short-circuits the common repeat.
+ *
+ * With `live`, the game is still going: the docs are marked `live: true` and
+ * later calls update them in place, so the leaderboard moves during play. The
+ * call without `live` settles the run. firestore.rules lets a kiosk change a
+ * score only while it is live, and only its points, so a settled score is
+ * locked. Updates send just those fields: a team merged by an admin mid-game
+ * keeps its new teamId.
  */
-export async function recordScores({ gameId, runId, entries, eventId }) {
+export async function recordScores({ gameId, runId, entries, eventId, live = false }) {
   if (!gameId) throw new Error('gameId required')
   if (!runId) throw new Error('runId required')
   if (!Array.isArray(entries)) throw new Error('entries must be an array')
+
+  const valid = entries.filter(e => e && typeof e.points === 'number')
+  if (valid.length === 0) return
+  const run = runs.get(runId)
+  if (run && run.state === 'final') return
+  // Set before any await, so a save that overlaps this one sees it.
+  runs.set(runId, { state: live ? 'live' : 'final', count: valid.length })
+
+  const ts = Date.now()
+  const scoreRef = (i) => doc(getDb(), C_SCORES, `${runId}__${i}`)
+
+  // Which entries still need a full write. Updates go one by one, not as a
+  // batch: an admin can delete one of these scores mid-game, and that must not
+  // block the others.
+  let missing = valid.map((_, i) => i)
+  if (run) {
+    const results = await Promise.allSettled(valid.map((e, i) =>
+      updateDoc(scoreRef(i), { points: Math.round(e.points), ts, live })))
+    missing = missing.filter(i => results[i].status === 'rejected')
+    if (missing.length === 0) return
+    console.warn('live score update failed', results[missing[0]].reason)
+    // The finished run writes these in full below.
+    if (live) return
+  }
 
   // Idempotency guard: if the first entry of this run already exists, skip.
   // Wrapped in try/catch because getDoc throws offline ("client is offline")
@@ -716,8 +781,9 @@ export async function recordScores({ gameId, runId, entries, eventId }) {
   // + set() below keep the write idempotent on replay regardless, so when the
   // guard can't run (offline) we skip it and queue the write instead of
   // aborting — otherwise every score earned offline would be silently lost.
-  try {
-    const firstExisting = await getDoc(doc(getDb(), C_SCORES, `${runId}__0`))
+  // A run this page started live needs no guard (its docs are expected).
+  if (!run && !live) try {
+    const firstExisting = await getDoc(scoreRef(0))
     if (firstExisting.exists()) return
   } catch {
     // Intentionally broad: the guard is only an optimization, so fail OPEN on
@@ -727,13 +793,11 @@ export async function recordScores({ gameId, runId, entries, eventId }) {
     // still surfaces when batch.commit() runs below.
   }
 
-  const ts = Date.now()
   const kioskId = getKioskId()
   const batch = writeBatch(getDb())
-  let i = 0
-  for (const e of entries) {
-    if (!e || typeof e.points !== 'number') continue
-    batch.set(doc(getDb(), C_SCORES, `${runId}__${i}`), {
+  missing.forEach((i) => {
+    const e = valid[i]
+    batch.set(scoreRef(i), {
       runId,
       ts,
       gameId,
@@ -744,10 +808,23 @@ export async function recordScores({ gameId, runId, entries, eventId }) {
       points: Math.round(e.points),
       eventId: eventId || null,
       kioskId,
+      live,
     })
-    i++
-  }
-  if (i > 0) await batch.commit()
+  })
+  await batch.commit()
+}
+
+/** Delete a live run's scores: the player left the game and gave up its points. */
+export async function discardRun(runId) {
+  const run = runs.get(runId)
+  if (!run || run.state !== 'live') return
+  runs.set(runId, { ...run, state: 'final' })
+  // One by one: deleting a score an admin already deleted is refused, and that
+  // must not keep the others.
+  const deletes = Array.from({ length: run.count }, (_, i) =>
+    deleteDoc(doc(getDb(), C_SCORES, `${runId}__${i}`))
+      .catch(err => console.warn('live score delete failed', err)))
+  await settleWrite(Promise.all(deletes))
 }
 
 export async function listRecentScores(limit = 50) {
@@ -775,15 +852,45 @@ export async function getLeaderboard({ scope, eventId, groupBy = 'team' } = {}) 
     readAll(C_EVENTS),
     readAll(C_SCORES),
   ])
+  return aggregate({ teams, schools, events, scores }, { scope, eventId, groupBy })
+}
+
+function aggregate(data, { scope, eventId, groupBy = 'team' }) {
   return aggregateLeaderboard({
-    teams,
-    schools,
-    events,
-    scores,
+    ...data,
     scope,
     eventId,
     groupBy,
     getPar: getGamePar,
     getColors: getTeamColors,
   })
+}
+
+/**
+ * Live leaderboard. Calls `onChange(getRows, { fromCache })` once everything
+ * has loaded and again on every change, from this device or another.
+ * `getRows({ scope, eventId, groupBy })` aggregates what has already arrived,
+ * so switching tabs costs no reads. `fromCache` is true until the server has
+ * answered. Returns a function that stops the updates.
+ */
+export function watchLeaderboard(onChange, onError) {
+  const data = {}
+  const cached = {}
+  const names = { teams: C_TEAMS, schools: C_SCHOOLS, events: C_EVENTS, scores: C_SCORES }
+  const keys = Object.keys(names)
+  const stops = keys.map(key =>
+    onSnapshot(
+      collection(getDb(), names[key]),
+      { includeMetadataChanges: true },
+      snap => {
+        data[key] = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        cached[key] = snap.metadata.fromCache
+        if (keys.every(k => data[k])) {
+          onChange(args => aggregate(data, args), { fromCache: keys.some(k => cached[k]) })
+        }
+      },
+      onError
+    )
+  )
+  return () => stops.forEach(stop => stop())
 }

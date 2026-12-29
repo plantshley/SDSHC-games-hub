@@ -6,18 +6,22 @@
  *              from the active event's APPROVED roster, labeled "Name · School".
  *              Free-typing resolves against the whole roster first (pending
  *              teams included), then creates a pending team, linking it to a
- *              school only on an exact school-name match. Teams approved for
- *              another session of the event's Day are listed too; picking one
- *              adds it to this session as pending.
+ *              school only on an exact school-name match. Sessions of one Day
+ *              share a roster, so a team approved in any of them is listed.
  *   - "school": no event running. No team line; a notice names the school
  *              this session plays for (score-save-status.js tags the scores).
  *   - "casual" or unset: NO team line is rendered — just the player-name
  *              input. Scores still record (with teamId=null) but won't roll
  *              up to any team's leaderboard row.
  *
- * Player objects keep their existing shape (`name`, `color`, etc.) plus two
- * extra fields populated when in team mode: `teamId` (string|null) and
- * `teamName` (string).
+ * The name field starts blank. What someone types is kept in `typedName`, and
+ * `name` is worked out from it (assignPlayerNames): a blank name becomes the
+ * team's name, or "Player N" with no team.
+ *
+ * Player objects keep their existing shape (`name`, `color`, etc.) plus
+ * fields populated when in team mode: `teamId` (string|null), `teamName`
+ * (string), and the team's look (`teamLine`, `teamColors`; `color` and
+ * `color2` become the team's colors). See player-identity.js.
  *
  * Rendering is incremental. On the +/- player picker, existing rows stay put
  * and only the single added/removed row animates in or out — no full wipe and
@@ -32,15 +36,12 @@ import {
   getEventRoster,
   getOrCreateTeam,
   addTeamToEventRoster,
-  listEvents,
-  listAllTeams,
-  listAllSchools,
 } from './leaderboard-api.js'
 import { isClean } from './profanity.js'
 import { getPlayMode, setPlayMode, getSessionSchool } from '../screens/advanced-play-mode.js'
 import { attachCombobox } from './combobox.js'
-import { normalizeName, dayEventIds, joinRoster } from './leaderboard-shared.js'
-import { getTeamColors } from './team-colors.js'
+import { normalizeName } from './leaderboard-shared.js'
+import { setPlayerTeam, assignPlayerNames, assignPlayerColors, playerDotStyle, paintPlayerDot } from './player-identity.js'
 
 // Last-fetched roster per container, so reconcile (sync) can build appended
 // team rows without re-fetching and wiping the whole list.
@@ -53,12 +54,11 @@ const resolverByPlayer = new WeakMap()
 /**
  * Dropdown options for a row: this event's APPROVED roster only. Pending teams
  * are intentionally excluded so players don't see unmoderated names suggested.
- * They can still type their team manually if it's awaiting approval. Teams
- * approved for another session of the same Day (`listed`) show too.
+ * They can still type their team manually if it's awaiting approval.
  */
 function teamOptions(roster) {
   return roster
-    .filter(t => (t.rosterStatus === 'approved' || t.listed) && t.teamStatus !== 'hidden')
+    .filter(t => t.rosterStatus === 'approved' && t.teamStatus !== 'hidden')
     .map(t => ({ value: t.teamId, label: t.label || t.teamName }))
     .sort((a, b) => a.label.localeCompare(b.label))
 }
@@ -68,44 +68,6 @@ function teamOptions(roster) {
  * ("Team 1 · Brookings") first, then a bare name shared by exactly one roster
  * team. Pending roster teams count, so a team awaiting approval still resolves.
  */
-/**
- * The event's roster plus teams approved for another session of its Day. Those
- * extra rows are `listed` but count as pending here (that's what they become
- * once picked), so feedback and the leaderboard stay per session.
- */
-async function loadRoster(eventId) {
-  const [roster, events] = await Promise.all([
-    getEventRoster(eventId),
-    listEvents().catch(() => []),
-  ])
-  const dayIds = new Set(dayEventIds(events, eventId))
-  dayIds.delete(eventId)
-  if (dayIds.size === 0) return roster
-  // One teams/schools read for all sibling sessions (their rosters already
-  // came with the events list), so a Day with several sessions stays cheap.
-  let teams, schools
-  try {
-    ;[teams, schools] = await Promise.all([listAllTeams(), listAllSchools()])
-  } catch {
-    return roster
-  }
-  const approvedElsewhere = new Map()
-  for (const ev of events) {
-    if (!dayIds.has(ev.id)) continue
-    const approved = { roster: (ev.roster || []).filter(r => r.status === 'approved') }
-    for (const r of joinRoster(approved, teams, schools, getTeamColors)) {
-      if (!approvedElsewhere.has(r.teamId)) approvedElsewhere.set(r.teamId, r)
-    }
-  }
-  // A team pending here but approved in another session stays listed.
-  const rows = roster.map(r => (approvedElsewhere.has(r.teamId) ? { ...r, listed: true } : r))
-  const here = new Set(roster.map(r => r.teamId))
-  for (const [teamId, r] of approvedElsewhere) {
-    if (!here.has(teamId)) rows.push({ ...r, rosterStatus: 'pending', listed: true })
-  }
-  return rows
-}
-
 function findRosterTeam(roster, val) {
   const norm = normalizeName(val)
   // A hidden team was moderated away; typing its name must not attach it.
@@ -124,7 +86,7 @@ function findRosterTeam(roster, val) {
  * back `player.name`, `player.teamId`, `player.teamName` after start.
  */
 export function renderTeamPlayerRows(container, players, options = {}) {
-  const opts = { maxNameLen: 16, namePlaceholderPrefix: 'Player', ...options }
+  const opts = { maxNameLen: 16, ...options }
   const mode = getPlayMode()
   const eventId = getActiveEventId()
   const wantMode = mode === 'team' && eventId ? 'team' : mode === 'school' ? 'school' : 'casual'
@@ -135,6 +97,9 @@ export function renderTeamPlayerRows(container, players, options = {}) {
     container.dataset.rowMode === wantMode &&
     container.children.length > 0 &&
     !container.querySelector('.adv-team-loading')
+
+  if (wantMode !== 'team') players.forEach(clearPlayerTeam)
+  refreshPlayers(container, players)
 
   if (!alreadyBuilt) {
     if (wantMode === 'team') buildTeamModeRows(container, players, eventId, opts)
@@ -162,14 +127,40 @@ export function renderTeamPlayerRows(container, players, options = {}) {
  * lands before the snapshot even for a team created offline in the PWA. Capped
  * at 4s so a genuinely stuck resolution can't trap the player at the intro.
  */
-export function commitTeams(players) {
-  if (!Array.isArray(players)) return Promise.resolve()
+export async function commitTeams(players) {
+  if (!Array.isArray(players)) return
   const resolvers = players.map(p => resolverByPlayer.get(p)).filter(Boolean)
-  if (resolvers.length === 0) return Promise.resolve()
-  return Promise.race([
-    Promise.all(resolvers.map(r => r())),
-    new Promise(res => setTimeout(res, 4000)),
-  ])
+  if (resolvers.length) {
+    await Promise.race([
+      Promise.all(resolvers.map(r => r())),
+      new Promise(res => setTimeout(res, 4000)),
+    ])
+  }
+  assignPlayerNames(players)
+}
+
+/* ─── Player team identity ─── */
+
+function clearPlayerTeam(player) {
+  player.teamId = null
+  player.teamName = ''
+  setPlayerTeam(player, null)
+}
+
+/**
+ * Update every player's name and colors, and the rows showing them, after a
+ * name or team changed (one player's change can affect teammates). A blank name
+ * field shows the name that player will get as its placeholder.
+ */
+function refreshPlayers(container, players) {
+  assignPlayerNames(players)
+  assignPlayerColors(players)
+  if (!container) return
+  liveRows(container).forEach((row, i) => {
+    if (!players[i]) return
+    paintPlayerDot(row.querySelector('.adv-sw-name-dot'), players[i])
+    row.querySelector('.adv-team-name-input').placeholder = players[i].name
+  })
 }
 
 /* ─── Row enter / exit animation helpers ─── */
@@ -204,31 +195,30 @@ function animateRowOut(row) {
 
 /* ─── Casual mode ─── */
 
-function buildCasualRow(player, i, players, { maxNameLen, namePlaceholderPrefix }) {
+function buildCasualRow(player, i, players, { maxNameLen }) {
   const row = document.createElement('div')
   row.className = 'adv-sw-name-row'
   row.dataset.idx = i
   row.innerHTML = `
-    <span class="adv-sw-name-dot" style="background: ${player.color}"></span>
+    <span class="adv-sw-name-dot" style="${playerDotStyle(player)}"></span>
     <input
       class="adv-sw-name-input adv-team-name-input"
       data-idx="${i}"
-      value="${escapeAttr(player.name)}"
+      value="${escapeAttr(player.typedName)}"
       maxlength="${maxNameLen}"
       spellcheck="false"
-      placeholder="${namePlaceholderPrefix} ${i + 1}"
+      placeholder="${escapeAttr(player.name)}"
     />
   `
   const input = row.querySelector('.adv-team-name-input')
   input.addEventListener('input', () => {
-    players[i].name = input.value || `${namePlaceholderPrefix} ${i + 1}`
+    player.typedName = input.value
+    refreshPlayers(row.parentElement, players)
   })
   return row
 }
 
 function buildCasualRows(container, players, opts) {
-  // Ensure no team data is associated with players in casual mode.
-  players.forEach(p => { p.teamId = null; p.teamName = '' })
   container.dataset.rowMode = 'casual'
   container.innerHTML = ''
   players.forEach((p, i) => container.appendChild(buildCasualRow(p, i, players, opts)))
@@ -252,7 +242,6 @@ function buildSchoolRows(container, players, opts) {
 }
 
 function reconcileCasualRows(container, players, opts) {
-  players.forEach(p => { p.teamId = null; p.teamName = '' })
   const rows = liveRows(container)
   // Remove trailing rows beyond the new count (animated collapse).
   for (let i = rows.length - 1; i >= players.length; i--) animateRowOut(rows[i])
@@ -279,7 +268,11 @@ function switchToCasualForDeletedEvent(container, players, eventId, opts) {
   setActiveEventId(null)
   setPlayMode('casual')
   // Old rows' resolvers would read their detached team inputs and create teams.
-  players.forEach(p => resolverByPlayer.delete(p))
+  players.forEach(p => {
+    resolverByPlayer.delete(p)
+    clearPlayerTeam(p)
+  })
+  refreshPlayers(null, players)
   buildCasualRows(container, players, opts)
   const notice = document.createElement('div')
   notice.className = 'adv-team-notice'
@@ -292,21 +285,21 @@ function switchToCasualForDeletedEvent(container, players, eventId, opts) {
 /* ─── Team mode ─── */
 
 function buildTeamRow(player, i, players, eventId, roster, opts) {
-  const { maxNameLen, namePlaceholderPrefix } = opts
+  const { maxNameLen } = opts
   const row = document.createElement('div')
   row.className = 'adv-team-row'
   row.dataset.idx = i
   row.innerHTML = `
     <div class="adv-team-line-name">
-      <span class="adv-sw-name-dot" style="background: ${player.color}"></span>
+      <span class="adv-sw-name-dot" style="${playerDotStyle(player)}"></span>
       <input
         class="adv-sw-name-input adv-team-name-input"
         data-idx="${i}"
-        value="${escapeAttr(player.name)}"
+        value="${escapeAttr(player.typedName)}"
         maxlength="${maxNameLen}"
         spellcheck="false"
         autocomplete="off"
-        placeholder="${namePlaceholderPrefix} ${i + 1}"
+        placeholder="${escapeAttr(player.name)}"
       />
     </div>
     <div class="adv-team-line-team">
@@ -328,11 +321,11 @@ function buildTeamRow(player, i, players, eventId, roster, opts) {
 }
 
 function attachTeamRowHandlers(row, player, i, players, eventId, roster, opts) {
-  const { namePlaceholderPrefix } = opts
   // Name input handler
   const nameInput = row.querySelector('.adv-team-name-input')
   nameInput.addEventListener('input', () => {
-    player.name = nameInput.value || `${namePlaceholderPrefix} ${i + 1}`
+    player.typedName = nameInput.value
+    refreshPlayers(row.parentElement, players)
   })
 
   // Team input handler — debounced resolve on input + immediate on blur/Enter
@@ -354,16 +347,16 @@ function attachTeamRowHandlers(row, player, i, players, eventId, roster, opts) {
   const resolveTeam = () => {
     const val = input.value.trim()
     if (!val) {
-      player.teamId = null
-      player.teamName = ''
+      clearPlayerTeam(player)
+      refreshPlayers(row.parentElement, players)
       resolvedVal = null
       fb.className = 'adv-team-feedback'
       fb.textContent = ''
       return Promise.resolve()
     }
     if (!isClean(val)) {
-      player.teamId = null
-      player.teamName = ''
+      clearPlayerTeam(player)
+      refreshPlayers(row.parentElement, players)
       resolvedVal = null
       fb.className = 'adv-team-feedback adv-team-feedback-error'
       fb.textContent = 'Pick a different name'
@@ -397,16 +390,23 @@ function attachTeamRowHandlers(row, player, i, players, eventId, roster, opts) {
         player.teamId = result.teamId
         player.teamName = val
         resolvedVal = val
+        setPlayerTeam(player, hit || { teamName: result.name })
+        refreshPlayers(row.parentElement, players)
         // Whether pre-existing or just created, add it to the event roster
         // (idempotent) so future player setups can pick it. With no event, the
         // session's own list plays that role.
         await addTeamToEventRoster(eventId, result.teamId)
-        const updatedRoster = await loadRoster(eventId)
+        const updatedRoster = await getEventRoster(eventId)
         // Keep the per-container roster cache fresh so rows added afterward see
         // the team that was just registered.
         const owner = row.parentElement
         if (owner) rosterByContainer.set(owner, updatedRoster)
         const rEntry = updatedRoster.find(r => r.teamId === result.teamId)
+        // A brand-new team's colors and school come back with the roster.
+        if (rEntry && player.teamId === result.teamId) {
+          setPlayerTeam(player, rEntry)
+          refreshPlayers(owner, players)
+        }
         if (rEntry && rEntry.rosterStatus === 'approved') {
           fb.className = 'adv-team-feedback adv-team-feedback-approved'
           fb.textContent = '✓ on roster'
@@ -420,8 +420,7 @@ function attachTeamRowHandlers(row, player, i, players, eventId, roster, opts) {
         if (err && err.message === 'Event not found') {
           // Cleared here too in case the switch below is skipped (another row
           // already switched, so this row is detached).
-          player.teamId = null
-          player.teamName = ''
+          clearPlayerTeam(player)
           const owner = row.parentElement
           if (owner) switchToCasualForDeletedEvent(owner, players, eventId, opts)
           return
@@ -498,7 +497,7 @@ async function buildTeamModeRows(container, players, eventId, opts) {
   const [roster, ev] = await Promise.all([
     // Offline with a cold cache this can reject; fall back to an empty list
     // (typing a team still works) instead of hanging on "Loading roster…".
-    loadRoster(eventId).catch(err => {
+    getEventRoster(eventId).catch(err => {
       console.error('roster load failed', err)
       return []
     }),

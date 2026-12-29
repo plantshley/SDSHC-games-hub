@@ -12,8 +12,8 @@
  * leaderboard until approval.
  *
  * The team dropdown lists teams approved for this event or another session of
- * its Day, so a returning team gets picked instead of duplicated. Picking one
- * from another session still adds it here as pending.
+ * its Day, so a returning team gets picked instead of duplicated. Sessions of
+ * one Day share a roster, so approval in any of them counts here.
  *
  * Each team can carry a school (school-picker.js). Team identity is name +
  * school, so "Team 1" from two schools stays two teams.
@@ -43,7 +43,7 @@ import { createColorSwatchPicker, deriveTeamColors, getTeamColors } from '../uti
 import { getPlayMode, setPlayMode, getSessionSchool, setSessionSchool } from './advanced-play-mode.js'
 import { attachCombobox } from '../utils/combobox.js'
 import { createSchoolPicker } from '../utils/school-picker.js'
-import { teamLabel, eventLabel, dayApprovedTeamIds, normalizeName } from '../utils/leaderboard-shared.js'
+import { teamLabel, eventLabel, dayApprovedTeamIds, dayEventIds, normalizeName } from '../utils/leaderboard-shared.js'
 
 export function createAdvancedRosterScreen() {
   if (getPlayMode() === 'school') return createSchoolChoiceScreen()
@@ -131,7 +131,10 @@ export function createAdvancedRosterScreen() {
   const colorsHost = screen.querySelector('#adv-roster-colors')
   const schoolRow = screen.querySelector('#adv-roster-school')
 
-  const schoolPicker = createSchoolPicker()
+  // A new team starts with its school's colors until someone picks their own.
+  const schoolPicker = createSchoolPicker({
+    onChange: ({ colors }) => { if (!colorsPicked) mountColorPicker(colors) },
+  })
   schoolRow.appendChild(schoolPicker.el)
 
   const teamCombo = attachCombobox(input, {
@@ -150,6 +153,8 @@ export function createAdvancedRosterScreen() {
           : team.schoolId ? { id: team.schoolId, pending: true }
           : null
       )
+      colorsPicked = false
+      savedTeamName = option.label
       mountColorPicker(getTeamColors(team))
       showError('')
     },
@@ -159,20 +164,33 @@ export function createAdvancedRosterScreen() {
   // ignores this once someone picks a school by hand.
   let suggestTimer = 0
   input.addEventListener('input', () => {
+    // Editing a saved team's name makes it a new team, so drop its colors.
+    if (savedTeamName && input.value.trim() !== savedTeamName) {
+      savedTeamName = ''
+      if (!colorsPicked) mountColorPicker(schoolPicker.getValue().colors)
+    }
     clearTimeout(suggestTimer)
     suggestTimer = setTimeout(() => schoolPicker.suggestFrom(input.value), 150)
   })
 
-  // Mount a fresh swatch picker, seeded with a random pair so each team a
-  // player adds gets distinct colors unless they deliberately pick. Picking a
-  // saved team passes its colors instead.
+  // Mount a fresh swatch picker. It starts on the school's colors, or a saved
+  // team's own; with neither, on a random pair that stays put for this team.
   let colorPicker = null
+  let colorsPicked = false
+  let savedTeamName = '' // the saved team the colors came from, if any
+  let randomColors = null
   function mountColorPicker(colors) {
     colorsHost.innerHTML = ''
-    colorPicker = createColorSwatchPicker(colors || deriveTeamColors(genLocalSeed()))
+    colorPicker = createColorSwatchPicker(colors || randomColors, () => { colorsPicked = true })
     colorsHost.appendChild(colorPicker.el)
   }
-  mountColorPicker()
+  function resetColorPicker() {
+    colorsPicked = false
+    savedTeamName = ''
+    randomColors = deriveTeamColors(genLocalSeed())
+    mountColorPicker()
+  }
+  resetColorPicker()
 
   function showError(msg) {
     errorEl.textContent = msg || ''
@@ -241,7 +259,7 @@ export function createAdvancedRosterScreen() {
       teamCombo.close()
       input.value = ''
       schoolPicker.reset()
-      mountColorPicker()
+      resetColorPicker()
       loadKnownTeams()
       renderRoster()
       input.focus()
@@ -284,7 +302,15 @@ export function createAdvancedRosterScreen() {
 
   async function renderRoster() {
     const list = screen.querySelector('#adv-roster-list')
-    const roster = eventId ? await getEventRoster(eventId) : []
+    const [roster, events] = eventId
+      ? await Promise.all([getEventRoster(eventId), listEvents()])
+      : [[], []]
+    // Removing a team takes it off every session of the Day, so players can only
+    // remove teams that no other session lists. Admins can remove any.
+    const otherSessions = dayEventIds(events, eventId).filter(id => id !== eventId)
+    const elsewhere = new Set(events
+      .filter(ev => otherSessions.includes(ev.id))
+      .flatMap(ev => (ev.roster || []).map(r => r.teamId)))
     if (roster.length === 0) {
       list.innerHTML = `<li class="adv-roster-empty">No teams added yet. Add at least one to start playing.</li>`
       return
@@ -298,7 +324,7 @@ export function createAdvancedRosterScreen() {
         <span class="adv-roster-color" style="background: linear-gradient(135deg, ${r.color1}, ${r.color2})"></span>
         <span class="adv-roster-name">${nameHtml(r)}</span>
         <span class="adv-roster-status adv-roster-status-${r.rosterStatus}">${r.rosterStatus}</span>
-        <button class="adv-roster-remove" data-id="${r.teamId}" title="Remove">${'✕'}</button>
+        ${elsewhere.has(r.teamId) ? '' : `<button class="adv-roster-remove" data-id="${r.teamId}" title="Remove">✕</button>`}
       </li>
     `).join('')
     list.querySelectorAll('.adv-roster-remove').forEach(btn => {

@@ -13,7 +13,7 @@
  *   sdshc-lb-kiosk-id     stable UUID for this device
  *
  *   ScoreEntry = { id, runId, ts, gameId, playerName, teamId|null, schoolId|null, points,
- *                  eventId|null, kioskId }
+ *                  eventId|null, kioskId, live? }
  *
  * Team status (`team.status`): "pending" | "approved" | "hidden". Controls
  * visibility on the statewide leaderboard scopes (`all`, and the `month` scope
@@ -34,6 +34,8 @@ import {
   joinRoster,
   resolveTeamIdentity,
   aggregateLeaderboard,
+  dayEventIds,
+  dayRoster,
 } from './leaderboard-shared.js'
 
 const K_TEAMS = 'sdshc-lb-teams'
@@ -54,6 +56,9 @@ function genId() {
 
 /* ─── Raw storage helpers ─── */
 
+// Open leaderboards to repaint after a write (see watchLeaderboard).
+const watchers = new Set()
+
 function readJSON(key, fallback) {
   try {
     const raw = localStorage.getItem(key)
@@ -70,6 +75,7 @@ function writeJSON(key, value) {
   } catch (err) {
     console.error('leaderboard-api: failed to write', key, err)
   }
+  watchers.forEach(notify => notify())
 }
 
 function getTeamsRaw() {
@@ -117,7 +123,8 @@ export function getKioskId() {
  *
  * Optional `colors` sets the team's accent pair on creation (manual pick from
  * the roster screen). When omitted — e.g. a player just typing a new name on a
- * game intro — a deterministic pair is auto-derived from the new team's id.
+ * game intro — the matched school's colors are used, or with no school a
+ * deterministic pair derived from the new team's id.
  * An existing team is returned unchanged; its colors are never overwritten here.
  *
  * @param {string} name
@@ -131,10 +138,11 @@ export async function getOrCreateTeam(name, colors, { schoolId = null, autoMatch
 
   const norm = normalizeName(cleaned)
   const data = getTeamsRaw()
+  const schools = getSchoolsRaw().schools
   const resolved = resolveTeamIdentity({
     name: cleaned,
     teams: data.teams,
-    schools: autoMatch ? getSchoolsRaw().schools : [],
+    schools: autoMatch ? schools : [],
     schoolId,
     autoMatch,
   })
@@ -144,7 +152,10 @@ export async function getOrCreateTeam(name, colors, { schoolId = null, autoMatch
   }
 
   const id = genId()
-  const picked = colors && colors.color1 && colors.color2 ? colors : deriveTeamColors(id)
+  const school = schools.find(s => s.id === resolved.schoolId)
+  const picked = colors && colors.color1 && colors.color2 ? colors
+    : school ? getTeamColors(school)
+    : deriveTeamColors(id)
   const newTeam = {
     id,
     name: cleaned,
@@ -629,10 +640,13 @@ export async function setEventEndsAt(id, endsAt) {
 }
 
 /**
- * Delete an event AND all its tagged scores.
+ * Delete an event AND all its tagged scores. A session's teams move to another
+ * session of its Day first, since the Day shares one roster.
  */
 export async function deleteEvent(id) {
   const data = getEventsRaw()
+  const sibling = data.events.find(e => e.id !== id && dayEventIds(data.events, id).includes(e.id))
+  if (sibling) sibling.roster = dayRoster(data.events, sibling.id)
   data.events = data.events.filter(e => e.id !== id)
   writeJSON(K_EVENTS, data)
 
@@ -644,6 +658,10 @@ export async function deleteEvent(id) {
 }
 
 /* ─── Event Rosters ─── */
+
+// Sessions of one Day share a roster, merged at read time (dayRoster in
+// leaderboard-shared.js). Adding or approving writes only the session at hand;
+// removing or unapproving has to reach every session that lists the team.
 
 /**
  * Add a team to the active event's roster with status "pending". If the team
@@ -663,13 +681,16 @@ export async function addTeamToEventRoster(eventId, teamId) {
 }
 
 export async function removeTeamFromEventRoster(eventId, teamId) {
+  updateDayRosters(eventId, roster => roster.filter(r => r.teamId !== teamId))
+}
+
+/** Apply `change` to the roster of every session in the Day. */
+function updateDayRosters(eventId, change) {
   const data = getEventsRaw()
-  const idx = data.events.findIndex(e => e.id === eventId)
-  if (idx === -1) throw new Error('Event not found')
-  const ev = data.events[idx]
-  ev.roster = (ev.roster || []).filter(r => r.teamId !== teamId)
+  const ids = dayEventIds(data.events, eventId)
+  if (ids.length === 0) throw new Error('Event not found')
+  for (const ev of data.events) if (ids.includes(ev.id)) ev.roster = change(ev.roster || [])
   writeJSON(K_EVENTS, data)
-  return ev
 }
 
 export async function approveTeamForEvent(eventId, teamId) {
@@ -677,7 +698,8 @@ export async function approveTeamForEvent(eventId, teamId) {
 }
 
 export async function unapproveTeamForEvent(eventId, teamId) {
-  return updateRosterEntry(eventId, teamId, { status: 'pending' })
+  updateDayRosters(eventId, roster =>
+    roster.map(r => (r.teamId === teamId ? { ...r, status: 'pending' } : r)))
 }
 
 function updateRosterEntry(eventId, teamId, patch) {
@@ -697,13 +719,13 @@ function updateRosterEntry(eventId, teamId, patch) {
 }
 
 /**
- * Returns the event's roster joined to team records.
+ * Returns the event's roster (shared by every session of its Day) joined to
+ * team records.
  * @returns {Promise<Array<{ teamId, teamName, rosterStatus, teamStatus }>>}
  */
 export async function getEventRoster(eventId) {
-  const ev = await getEventById(eventId)
-  if (!ev) return []
-  return joinRoster(ev, getTeamsRaw().teams, getSchoolsRaw().schools, getTeamColors)
+  const roster = dayRoster(getEventsRaw().events, eventId)
+  return joinRoster({ roster }, getTeamsRaw().teams, getSchoolsRaw().schools, getTeamColors)
 }
 
 /* ─── Per-kiosk active event ─── */
@@ -724,30 +746,41 @@ export function setActiveEventId(eventId) {
 /* ─── Scores ─── */
 
 /**
- * Record per-player scores from a completed game run. Idempotent: passing the
- * same runId twice writes only once.
+ * Record per-player scores for a game run. With `live`, the game is still
+ * going, and later calls with the same runId update its scores in place. The
+ * call without `live` settles the run; after that the runId is ignored.
  *
  * @param {Object} args
  * @param {string} args.gameId
  * @param {string} args.runId - stable id for this single game session
  * @param {{ playerName: string, teamId: string|null, points: number }[]} args.entries
  * @param {string|null} [args.eventId]
+ * @param {boolean} [args.live]
  */
-export async function recordScores({ gameId, runId, entries, eventId }) {
+export async function recordScores({ gameId, runId, entries, eventId, live = false }) {
   if (!gameId) throw new Error('gameId required')
   if (!runId) throw new Error('runId required')
   if (!Array.isArray(entries)) throw new Error('entries must be an array')
 
   const data = getScoresRaw()
-  // Idempotency: skip entire batch if any entry already used this runId
-  if (data.scores.some(s => s.runId === runId)) return
+  const mine = new Map(data.scores.filter(s => s.runId === runId).map(s => [s.id, s]))
+  if (discardedRuns.has(runId) || [...mine.values()].some(s => !s.live)) return
+  const started = liveRuns.has(runId)
+  if (live) liveRuns.add(runId)
 
   const ts = Date.now()
   const kioskId = getKioskId()
-  for (const e of entries) {
-    if (!e || typeof e.points !== 'number') continue
+  entries.filter(e => e && typeof e.points === 'number').forEach((e, i) => {
+    const id = `${runId}__${i}`
+    // Update in place, so a team merged by an admin mid-game keeps its new
+    // teamId. A score deleted mid-game comes back only with the final results.
+    if (mine.has(id)) {
+      Object.assign(mine.get(id), { points: Math.round(e.points), ts, live })
+      return
+    }
+    if (live && started) return
     data.scores.push({
-      id: genId(),
+      id,
       runId,
       ts,
       gameId,
@@ -758,8 +791,20 @@ export async function recordScores({ gameId, runId, entries, eventId }) {
       points: Math.round(e.points),
       eventId: eventId || null,
       kioskId,
+      live,
     })
-  }
+  })
+  writeJSON(K_SCORES, data)
+}
+
+const discardedRuns = new Set()
+const liveRuns = new Set()
+
+/** Delete a live run's scores: the player left the game and gave up its points. */
+export async function discardRun(runId) {
+  discardedRuns.add(runId)
+  const data = getScoresRaw()
+  data.scores = data.scores.filter(s => !(s.runId === runId && s.live))
   writeJSON(K_SCORES, data)
 }
 
@@ -785,7 +830,11 @@ export async function deleteScore(id) {
  * @param {string} [args.eventId] - required for 'event' and 'day'
  * @param {'team'|'school'} [args.groupBy]
  */
-export async function getLeaderboard({ scope, eventId, groupBy = 'team' } = {}) {
+export async function getLeaderboard(args = {}) {
+  return aggregate(args)
+}
+
+function aggregate({ scope, eventId, groupBy = 'team' }) {
   return aggregateLeaderboard({
     teams: getTeamsRaw().teams,
     schools: getSchoolsRaw().schools,
@@ -797,4 +846,20 @@ export async function getLeaderboard({ scope, eventId, groupBy = 'team' } = {}) 
     getPar: getGamePar,
     getColors: getTeamColors,
   })
+}
+
+/**
+ * Live leaderboard, same surface as the Firestore impl: `onChange(getRows,
+ * { fromCache })` now and after every write, in this tab or another. Returns a
+ * function that stops the updates.
+ */
+export function watchLeaderboard(onChange) {
+  const notify = () => onChange(args => aggregate(args), { fromCache: false })
+  watchers.add(notify)
+  window.addEventListener('storage', notify)
+  notify()
+  return () => {
+    watchers.delete(notify)
+    window.removeEventListener('storage', notify)
+  }
 }
