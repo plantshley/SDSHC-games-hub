@@ -15,7 +15,7 @@ import { createHelpButton } from '../../utils/help-overlay.js'
 import { createLeaderboardButton, createLeaderboardTextButton } from '../../utils/leaderboard-modal.js'
 import { renderTeamPlayerRows, commitTeams } from '../../utils/team-input.js'
 import { createRunScores } from '../../utils/score-save-status.js'
-import { escapeHtml, teamLineHtml, playerDotStyle, paintPlayerDot, turnPopupHtml, playerFillColor } from '../../utils/player-identity.js'
+import { escapeHtml, teamLineHtml, soloScoreHtml, playerDotStyle, paintPlayerDot, turnPopupHtml, playerFillColor } from '../../utils/player-identity.js'
 import { typewriter } from '../../utils/typewriter.js'
 import { shuffleArray, transitionTo } from '../../utils/game-helpers.js'
 import { trackGameStart, trackGameComplete, trackGameQuit, trackTopicSelect } from '../../utils/analytics.js'
@@ -29,6 +29,8 @@ function genRunId() {
 const POINTS_BASE = 100
 const POINTS_FAST = 50  // answered in <= 5s
 const POINTS_QUICK = 25 // answered in <= 10s
+// Cancels out what random tapping earns: one in four right at 150, three wrong.
+const POINTS_WRONG = -50
 
 // ─── INTRO SCREEN ───
 
@@ -213,12 +215,7 @@ function createGameplayScreen(players, mode) {
               </div>
             `).join('')}
           </div>
-        ` : `
-          <div class="adv-sw-solo-score">
-            <span class="adv-sw-solo-label">Score</span>
-            <span class="adv-sw-solo-value" id="adv-tb-pscore-0">0</span>
-          </div>
-        `}
+        ` : soloScoreHtml(state.players[0], 'adv-tb-pscore-0')}
 
         <div class="adv-sw-sidebar-divider"></div>
 
@@ -320,7 +317,8 @@ function createGameplayScreen(players, mode) {
   // ── Score ──
 
   function addScore(points) {
-    state.players[state.currentPlayer].score += points
+    const p = state.players[state.currentPlayer]
+    p.score = Math.max(0, p.score + points)
     updateAllScores()
   }
 
@@ -426,6 +424,8 @@ function createGameplayScreen(players, mode) {
     } else {
       buttons[btnIdx].classList.add('adv-sw-wrong')
       buttons[correctBtn].classList.add('adv-sw-correct')
+      addScore(POINTS_WRONG)
+      flashMessage(`${POINTS_WRONG} pts`, '#ff6193', 1500, '27%') // above the question
       const q = getCurrentQuestion()
       if (q) {
         state.missedQuestions.push({
@@ -531,11 +531,12 @@ function createGameplayScreen(players, mode) {
     setTimeout(dismiss, 8000)
   }
 
-  function flashMessage(text, color, duration = 1500) {
+  function flashMessage(text, color, duration = 1500, top = '') {
     const msg = document.createElement('div')
     msg.className = 'adv-wg-flash'
     msg.textContent = text
     msg.style.color = color
+    msg.style.top = top
     mainPanel.appendChild(msg)
     requestAnimationFrame(() => msg.classList.add('adv-wg-flash-show'))
     setTimeout(() => {

@@ -8,6 +8,7 @@ import './styles/advanced.css'
 import './styles/leaderboard.css'
 
 import { initAppZoom } from './utils/app-zoom.js'
+import { applySavedTheme } from './utils/theme-toggle.js'
 
 import { initRouter, onRoute, navigate, navigateRaw } from './router.js'
 import { initIdleTimer, clearProgress, setIdleTimeout, disableIdleTimer, enableIdleTimer } from './idle-timer.js'
@@ -37,6 +38,7 @@ import { USE_FIRESTORE } from './firebase/config.js'
 
 // Before any screen renders, so the first paint is already at the right size.
 initAppZoom()
+applySavedTheme()
 
 const app = document.getElementById('app')
 let currentScreen = null

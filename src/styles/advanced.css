@@ -929,19 +929,20 @@
   color: var(--adv-accent-secondary);
 }
 
+.adv-sw-game .adv-sw-player-score {
+  font-family: var(--font-title), sans-serif;
+  font-size: 1.3rem;
+  font-weight: 400;
+  line-height: 1;
+}
+
 /* Solo score */
 
 .adv-sw-solo-score {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-}
-
-.adv-sw-solo-label {
-  font-family: var(--font-title), sans-serif;
-  font-size: 0.85rem;
-  color: var(--adv-text-muted);
+  gap: 8px;
+  padding: 6px 10px;
 }
 
 .adv-sw-solo-value {
@@ -3719,7 +3720,6 @@
   .adv-sw-solo-score,
   .adv-sw-player-name,
   .adv-sw-player-score,
-  .adv-sw-solo-label,
   .adv-sw-solo-value {
     font-size: 0.55rem !important;
     line-height: 1.1;
@@ -3786,7 +3786,8 @@
     margin-top: 2px;
     letter-spacing: 0.5px;
   }
-  .adv-sw-sidebar-heading:has(+ .adv-sw-players) {
+  .adv-sw-sidebar-heading:has(+ .adv-sw-players),
+  .adv-sw-sidebar-heading:has(+ .adv-sw-solo-score) {
     display: none;
   }
   .adv-sw-sidebar-divider {
@@ -3836,8 +3837,8 @@
     order: -1;
     padding: 4px 8px;
   }
-  .adv-sw-solo-label {
-    font-size: 0.72rem;
+  .adv-sw-solo-score .adv-sw-player-name {
+    flex: 0 1 auto;
   }
   .adv-sw-solo-value {
     font-size: 0.85rem;
@@ -4510,7 +4511,7 @@
     padding-top: 4px;
     padding-bottom: 4px;
   }
-  .adv-sw-game .adv-sw-player-name .adv-player-team {
+  .adv-sw-game .adv-sw-player-row .adv-player-team {
     -webkit-line-clamp: 1;
     word-break: break-all;
   }

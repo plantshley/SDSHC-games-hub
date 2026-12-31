@@ -15,7 +15,7 @@ import { createHelpButton } from '../../utils/help-overlay.js'
 import { createLeaderboardButton } from '../../utils/leaderboard-modal.js'
 import { renderTeamPlayerRows, commitTeams } from '../../utils/team-input.js'
 import { createRunScores } from '../../utils/score-save-status.js'
-import { escapeHtml, teamLineHtml, playerDotStyle, paintPlayerDot, turnPopupHtml } from '../../utils/player-identity.js'
+import { escapeHtml, teamLineHtml, soloScoreHtml, playerDotStyle, paintPlayerDot, turnPopupHtml } from '../../utils/player-identity.js'
 import { typewriter } from '../../utils/typewriter.js'
 import { shuffleArray, transitionTo } from '../../utils/game-helpers.js'
 import { trackGameStart, trackGameComplete, trackGameQuit, trackTopicSelect } from '../../utils/analytics.js'
@@ -462,12 +462,7 @@ function createGameplayScreen(players, selection) {
               </div>
             `).join('')}
           </div>
-        ` : `
-          <div class="adv-sw-solo-score">
-            <span class="adv-sw-solo-label">Score</span>
-            <span class="adv-sw-solo-value" id="adv-fg-pscore-0">0</span>
-          </div>
-        `}
+        ` : soloScoreHtml(state.players[0], 'adv-fg-pscore-0')}
       </div>
 
       <div class="adv-fg-main" id="adv-fg-main">

@@ -19,6 +19,11 @@ export function setTheme(theme) {
   window.dispatchEvent(new CustomEvent('theme-change', { detail: theme }))
 }
 
+/** Put the saved theme on the page. Called once at startup, whatever screen a refresh lands on. */
+export function applySavedTheme() {
+  if (getTheme() === 'light') document.getElementById('app').dataset.theme = 'light'
+}
+
 /**
  * Creates a theme toggle button element and wires up the click handler.
  * @returns {HTMLButtonElement}

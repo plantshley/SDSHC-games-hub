@@ -9,7 +9,7 @@ import { toCss } from '../utils/app-zoom.js'
 import { getAllAdvancedGames } from '../data/advanced-game-registry.js'
 import { onTap } from '../utils/tap.js'
 import { addGradientBackground } from '../utils/gradient-bg.js'
-import { getTheme, setTheme, createThemeToggle } from '../utils/theme-toggle.js'
+import { createThemeToggle } from '../utils/theme-toggle.js'
 import { createLeaderboardButton } from '../utils/leaderboard-modal.js'
 import { getPlayMode } from './advanced-play-mode.js'
 import { warmLeaderboardCache } from '../utils/leaderboard-api.js'
@@ -42,12 +42,6 @@ export function createAdvancedGameSelectScreen() {
 
   const screen = document.createElement('div')
   screen.className = 'screen adv-game-select'
-
-  // Apply saved theme
-  const currentTheme = getTheme()
-  if (currentTheme === 'light') {
-    document.getElementById('app').dataset.theme = 'light'
-  }
 
   const games = getAllAdvancedGames()
 

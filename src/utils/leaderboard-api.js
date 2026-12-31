@@ -56,6 +56,7 @@ export const setEventStart = impl.setEventStart
 export const deleteEvent = impl.deleteEvent
 export const addTeamToEventRoster = impl.addTeamToEventRoster
 export const removeTeamFromEventRoster = impl.removeTeamFromEventRoster
+export const takeTeamOffRoster = impl.takeTeamOffRoster
 export const approveTeamForEvent = impl.approveTeamForEvent
 export const unapproveTeamForEvent = impl.unapproveTeamForEvent
 export const getEventRoster = impl.getEventRoster

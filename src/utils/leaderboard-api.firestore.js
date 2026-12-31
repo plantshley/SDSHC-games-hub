@@ -44,7 +44,7 @@ import {
 } from 'firebase/firestore'
 import { getDb } from '../firebase/init.js'
 import { getGamePar } from '../data/advanced-game-registry.js'
-import { deriveTeamColors, getTeamColors } from './team-colors.js'
+import { deriveTeamColors, getTeamColors, schoolColorsPatch } from './team-colors.js'
 import { effectivelyOpen, eventEndsAt, eventStartPatch, DEFAULT_EVENT_DURATION_MS } from './event-status.js'
 import {
   normalizeName,
@@ -53,6 +53,8 @@ import {
   aggregateLeaderboard,
   dayEventIds,
   dayRoster,
+  dayApprovedTeamIds,
+  takeOffRoster,
 } from './leaderboard-shared.js'
 
 const K_ACTIVE = 'sdshc-lb-active-event'
@@ -146,12 +148,14 @@ export function getKioskId() {
  * `colors` sets the accent pair on creation; omitted → the matched school's
  * colors, or with no school a deterministic pair derived from the new id.
  * Existing teams are returned unchanged (colors never overwritten here).
+ * `colorsPicked` records that someone chose `colors` by hand, so setting the
+ * team's school later leaves them alone (schoolColorsPatch in team-colors.js).
  *
  * Offline caveat: the name lookup only sees teams already in the local cache,
  * so two devices inventing the same name offline can create duplicates — clean
  * up with admin merge/rename. Single-kiosk-per-event is unaffected.
  */
-export async function getOrCreateTeam(name, colors, { schoolId = null, autoMatch = false } = {}) {
+export async function getOrCreateTeam(name, colors, { schoolId = null, autoMatch = false, colorsPicked = false } = {}) {
   const cleaned = String(name || '').trim()
   if (!cleaned) throw new Error('Team name required')
 
@@ -178,6 +182,7 @@ export async function getOrCreateTeam(name, colors, { schoolId = null, autoMatch
     schoolId: resolved.schoolId,
     color1: picked.color1,
     color2: picked.color2,
+    colorsPicked,
     createdAt: Date.now(),
     createdByKiosk: getKioskId(),
   }
@@ -237,12 +242,13 @@ export async function renameTeam(id, newName) {
 }
 
 export async function setTeamColors(id, color1, color2) {
-  return updateTeam(id, { color1, color2 })
+  return updateTeam(id, { color1, color2, colorsPicked: true })
 }
 
 /**
  * Set or clear a team's school (admin). If a team with the same name already
  * belongs to the target school, the two are the same team: merge into it.
+ * The team takes the school's colors unless its own were picked by hand.
  */
 export async function setTeamSchool(id, schoolId) {
   const sid = schoolId || null
@@ -255,7 +261,8 @@ export async function setTeamSchool(id, schoolId) {
     await mergeTeams(id, collision.id)
     return collision
   }
-  return updateTeam(id, { schoolId: sid })
+  const [school, previous] = await Promise.all([readDoc(C_SCHOOLS, sid), readDoc(C_SCHOOLS, self.schoolId)])
+  return updateTeam(id, { schoolId: sid, ...schoolColorsPatch(self, school, previous) })
 }
 
 async function updateTeam(id, patch) {
@@ -339,8 +346,8 @@ export async function mergeTeams(fromId, toId) {
  */
 function reconcileRoster(roster, fromId, toId) {
   if (!Array.isArray(roster)) return null
-  const fromEntry = roster.find(r => r.teamId === fromId)
-  if (!fromEntry) return null
+  const fromEntries = roster.filter(r => r.teamId === fromId)
+  if (fromEntries.length === 0) return null
   const toEntries = roster.filter(r => r.teamId === toId)
   if (toEntries.length === 0) {
     // Winner not yet on the roster: just re-point the loser's entry onto it.
@@ -350,9 +357,9 @@ function reconcileRoster(roster, fromId, toId) {
   // (defensive — a corrupt/colliding write could in theory leave duplicates),
   // keeping the FIRST winner entry so its addedAt/join-time stands. More-approved
   // wins (explicit 'pending' fallback so a future third status can't slip through).
-  const status = fromEntry.status === 'approved' || toEntries.some(e => e.status === 'approved')
-    ? 'approved'
-    : 'pending'
+  const entries = [...fromEntries, ...toEntries]
+  const status = entries.some(e => e.status === 'approved') ? 'approved' : 'pending'
+  const removed = entries.every(e => e.removed)
   let keptWinner = false
   return roster
     .filter(r => r.teamId !== fromId)
@@ -362,7 +369,7 @@ function reconcileRoster(roster, fromId, toId) {
       keptWinner = true
       return true
     })
-    .map(r => (r.teamId === toId ? { ...r, status } : r))
+    .map(r => (r.teamId === toId ? { ...r, status, removed } : r))
 }
 
 /* ─── Schools ─── */
@@ -501,7 +508,10 @@ async function linkTeamsToSchool(school) {
   if (sameName.some(t => t.schoolId === school.id)) return
   const team = sameName.find(t => !t.schoolId)
   if (!team) return
-  await settleWrite(updateDoc(doc(getDb(), C_TEAMS, team.id), { schoolId: school.id }))
+  await settleWrite(updateDoc(doc(getDb(), C_TEAMS, team.id), {
+    schoolId: school.id,
+    ...schoolColorsPatch(team, school),
+  }))
 }
 
 /* ─── Events ─── */
@@ -655,24 +665,34 @@ export async function addTeamToEventRoster(eventId, teamId) {
   const ev = await readDoc(C_EVENTS, eventId)
   if (!ev) throw new Error('Event not found')
   const roster = ev.roster || []
-  if (roster.find(r => r.teamId === teamId)) return ev
+  // An entry marked `removed` doesn't count as listed: a second one puts the
+  // team back on, and it stays approved (see dayRoster).
+  if (roster.some(r => r.teamId === teamId && !r.removed)) return ev
   const entry = { teamId, status: 'pending', addedAt: Date.now() }
   // arrayUnion appends on the server, so several devices adding teams at once
-  // can't overwrite each other's. (Two adding the SAME team can leave two
-  // entries; dayRoster merges them.)
+  // can't overwrite each other's, even one that was offline for a while. (Two
+  // adding the SAME team can leave two entries; dayRoster merges them.)
   // settleWrite: don't hang on the roster write offline — the cache reflects it
   // immediately (so getEventRoster reads it back) and it replays on reconnect.
   await settleWrite(updateDoc(doc(getDb(), C_EVENTS, eventId), { roster: arrayUnion(entry) }))
   return { ...ev, roster: [...roster, entry] }
 }
 
+/** Admin removal: the team is off the roster and no longer approved for the event. */
 export async function removeTeamFromEventRoster(eventId, teamId) {
   await updateDayRosters(eventId, teamId, roster => roster.filter(r => r.teamId !== teamId))
 }
 
-/** Apply `change` to the roster of each session in the Day that lists the team. */
-async function updateDayRosters(eventId, teamId, change) {
+/** Roster-screen removal: an approved team stays approved (see takeOffRoster). */
+export async function takeTeamOffRoster(eventId, teamId) {
   const events = await readAll(C_EVENTS)
+  const approved = dayApprovedTeamIds(events, eventId).has(teamId)
+  await updateDayRosters(eventId, teamId, roster => takeOffRoster(roster, teamId, approved), events)
+}
+
+/** Apply `change` to the roster of each session in the Day that lists the team. */
+async function updateDayRosters(eventId, teamId, change, events) {
+  events = events || await readAll(C_EVENTS)
   const ids = dayEventIds(events, eventId)
   if (ids.length === 0) throw new Error('Event not found')
   for (const ev of events) {

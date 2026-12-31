@@ -2544,6 +2544,100 @@
   color: var(--adv-text-muted);
 }
 
+/* Yes/no dialog (confirm-dialog.js; same overlay and card). */
+.adv-confirm-card {
+  width: min(440px, 94cqw);
+}
+
+.adv-confirm-card .adv-color-card-title {
+  overflow-wrap: anywhere;
+}
+
+.adv-confirm-body,
+.adv-confirm-items {
+  margin: 0;
+  font-family: var(--font-body), monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--adv-text);
+}
+
+.adv-confirm-items {
+  padding-left: 18px;
+  color: var(--adv-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.adv-confirm-card .adv-admin-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 0.85rem;
+}
+
+.adv-confirm-danger {
+  border-color: #e85a5a;
+  color: #ff7d7d;
+}
+
+.adv-confirm-danger:hover,
+.adv-confirm-danger:active {
+  border-color: #e85a5a;
+  color: #ff7d7d;
+  background: rgba(232, 90, 90, 0.12);
+}
+
+[data-theme="light"] .adv-confirm-danger {
+  color: #b3261e;
+}
+
+/* Admin bulk actions: a checkbox per row and a bar above the list. */
+.adv-admin-bulk {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 0 12px;
+  font-size: 0.75rem;
+  color: var(--adv-text-muted);
+}
+
+.adv-admin-bulk .adv-admin-row-actions {
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.adv-admin-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+/* Pads the tap area out to the row's edges without making the row taller. */
+.adv-admin-row > .adv-admin-tick {
+  align-self: stretch;
+  margin: -6px -12px -6px -12px;
+  padding: 6px 16px 6px 12px;
+}
+
+.adv-admin-tick-all {
+  min-height: 44px;
+}
+
+.adv-admin-tick input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--adv-accent);
+  cursor: pointer;
+}
+
+.adv-admin-busy {
+  pointer-events: none;
+  opacity: 0.7;
+}
+
 /* Admin text can be selected and copied. The rest of the site blocks
    selection so a long-press on the touchscreen doesn't select text mid-game. */
 .adv-admin,

@@ -17,7 +17,7 @@ import { createHelpButton } from '../../utils/help-overlay.js'
 import { createLeaderboardButton } from '../../utils/leaderboard-modal.js'
 import { renderTeamPlayerRows, commitTeams } from '../../utils/team-input.js'
 import { createRunScores } from '../../utils/score-save-status.js'
-import { escapeHtml, teamLineHtml, playerDotStyle, paintPlayerDot, turnPopupHtml, playerFillColor } from '../../utils/player-identity.js'
+import { escapeHtml, teamLineHtml, soloScoreHtml, playerDotStyle, paintPlayerDot, turnPopupHtml, playerFillColor } from '../../utils/player-identity.js'
 import { typewriter } from '../../utils/typewriter.js'
 import { shuffleArray, transitionTo } from '../../utils/game-helpers.js'
 import { trackGameStart, trackGameComplete, trackGameQuit, trackTopicSelect } from '../../utils/analytics.js'
@@ -201,12 +201,7 @@ function createGameplayScreen(players) {
               </div>
             `).join('')}
           </div>
-        ` : `
-          <div class="adv-sw-solo-score">
-            <span class="adv-sw-solo-label">Score</span>
-            <span class="adv-sw-solo-value" id="adv-sw-pscore-0">0</span>
-          </div>
-        `}
+        ` : soloScoreHtml(state.players[0], 'adv-sw-pscore-0')}
 
         <div class="adv-sw-sidebar-divider"></div>
         <button class="adv-sw-quit-btn" id="adv-sw-quit">Quit</button>

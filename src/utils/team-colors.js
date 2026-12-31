@@ -79,6 +79,24 @@ export function getTeamColors(team) {
   return deriveTeamColors(team ? team.id || team.name : '')
 }
 
+const samePair = (a, b) => a.color1 === b.color1 && a.color2 === b.color2
+
+/**
+ * The colors a saved team takes on when its school is set: the school's, unless
+ * someone picked the team's colors by hand (`colorsPicked`). Teams saved before
+ * that field existed change only when their colors are clearly automatic: the
+ * fallback pair, or the colors of the school they were at.
+ * @returns {{ color1: string, color2: string } | {}} fields to save on the team
+ */
+export function schoolColorsPatch(team, school, previousSchool) {
+  if (!school || team.colorsPicked) return {}
+  const own = getTeamColors(team)
+  const automatic = team.colorsPicked === false
+    || samePair(own, deriveTeamColors(team.id))
+    || (!!previousSchool && samePair(own, getTeamColors(previousSchool)))
+  return automatic ? getTeamColors(school) : {}
+}
+
 /**
  * Inline two-row swatch picker (Primary + Secondary). Returns the element plus
  * a `getValue()` reader. Optional `onChange(colors)` fires on every selection.

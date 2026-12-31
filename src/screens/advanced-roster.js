@@ -15,6 +15,10 @@
  * its Day, so a returning team gets picked instead of duplicated. Sessions of
  * one Day share a roster, so approval in any of them counts here.
  *
+ * ✕ takes a team off the roster but never takes away its approval: an approved
+ * team stays in the dropdown and comes back approved. Only an admin's Remove
+ * un-approves it.
+ *
  * Each team can carry a school (school-picker.js). Team identity is name +
  * school, so "Team 1" from two schools stays two teams.
  *
@@ -30,7 +34,7 @@ import {
   getEventById,
   getOrCreateTeam,
   addTeamToEventRoster,
-  removeTeamFromEventRoster,
+  takeTeamOffRoster,
   getEventRoster,
   listAllTeams,
   listEvents,
@@ -38,6 +42,7 @@ import {
 } from '../utils/leaderboard-api.js'
 import { addGradientBackground } from '../utils/gradient-bg.js'
 import { createThemeToggle } from '../utils/theme-toggle.js'
+import { confirmDialog } from '../utils/confirm-dialog.js'
 import { isClean } from '../utils/profanity.js'
 import { createColorSwatchPicker, deriveTeamColors, getTeamColors } from '../utils/team-colors.js'
 import { getPlayMode, setPlayMode, getSessionSchool, setSessionSchool } from './advanced-play-mode.js'
@@ -254,7 +259,7 @@ export function createAdvancedRosterScreen() {
       // a typed name the field hasn't committed) before reading it.
       await schoolPicker.commit()
       const { schoolId } = schoolPicker.getValue()
-      const result = await getOrCreateTeam(val, colorPicker.getValue(), { schoolId })
+      const result = await getOrCreateTeam(val, colorPicker.getValue(), { schoolId, colorsPicked })
       await addTeamToEventRoster(eventId, result.teamId)
       teamCombo.close()
       input.value = ''
@@ -302,15 +307,11 @@ export function createAdvancedRosterScreen() {
 
   async function renderRoster() {
     const list = screen.querySelector('#adv-roster-list')
-    const [roster, events] = eventId
+    const [entries, events] = eventId
       ? await Promise.all([getEventRoster(eventId), listEvents()])
       : [[], []]
-    // Removing a team takes it off every session of the Day, so players can only
-    // remove teams that no other session lists. Admins can remove any.
-    const otherSessions = dayEventIds(events, eventId).filter(id => id !== eventId)
-    const elsewhere = new Set(events
-      .filter(ev => otherSessions.includes(ev.id))
-      .flatMap(ev => (ev.roster || []).map(r => r.teamId)))
+    const roster = entries.filter(r => !r.removed)
+    const hasSessions = dayEventIds(events, eventId).length > 1
     if (roster.length === 0) {
       list.innerHTML = `<li class="adv-roster-empty">No teams added yet. Add at least one to start playing.</li>`
       return
@@ -324,15 +325,24 @@ export function createAdvancedRosterScreen() {
         <span class="adv-roster-color" style="background: linear-gradient(135deg, ${r.color1}, ${r.color2})"></span>
         <span class="adv-roster-name">${nameHtml(r)}</span>
         <span class="adv-roster-status adv-roster-status-${r.rosterStatus}">${r.rosterStatus}</span>
-        ${elsewhere.has(r.teamId) ? '' : `<button class="adv-roster-remove" data-id="${r.teamId}" title="Remove">✕</button>`}
+        <button class="adv-roster-remove" data-id="${r.teamId}" title="Remove" aria-label="Remove ${escapeHtml(r.label)}">✕</button>
       </li>
     `).join('')
     list.querySelectorAll('.adv-roster-remove').forEach(btn => {
-      onTap(btn, async (e) => {
-        e.preventDefault()
+      btn.addEventListener('click', async () => {
         const id = btn.dataset.id
+        const team = roster.find(r => r.teamId === id)
+        const ok = await confirmDialog({
+          title: `Remove ${team.label}?`,
+          body: `This takes the team off the roster${hasSessions ? ' for every session of this event' : ''}. ${
+            team.rosterStatus === 'approved'
+              ? 'It stays approved, so you can add it again from the team list.'
+              : 'If you add it again, it needs approval again.'}`,
+          confirmLabel: 'Remove',
+        })
+        if (!ok) return
         try {
-          await removeTeamFromEventRoster(eventId, id)
+          await takeTeamOffRoster(eventId, id)
         } catch (err) {
           if (err && err.message === 'Event not found') {
             handleEventGone()
@@ -342,6 +352,7 @@ export function createAdvancedRosterScreen() {
           showError('Could not remove team. Try again.')
           return
         }
+        loadKnownTeams()
         renderRoster()
       })
     })

@@ -71,6 +71,7 @@ export function joinRoster(ev, teams, schools, getColors) {
       schoolName: school ? school.name : '',
       pendingSchoolName: linked && linked.status === 'pending' ? linked.name : '',
       rosterStatus: r.status,
+      removed: !!r.removed,
       teamStatus: t ? t.status : 'hidden',
       color1: colors.color1,
       color2: colors.color2,
@@ -154,6 +155,11 @@ export function dayEventIds(events, eventId) {
  * added or approved in one session is on all of them. A team approved anywhere
  * in the Day is approved. Teams come back in the order they were added. An
  * event with no session is a Day of one, so it just gets its own roster.
+ *
+ * `removed` marks an approved team taken off the roster screen on a device
+ * (takeOffRoster). It stays approved, so its scores still count and it can be
+ * picked again. Adding it again appends a second, unmarked entry, which puts
+ * it back on; the approval still comes from the marked one.
  */
 export function dayRoster(events, eventId) {
   const ids = new Set(dayEventIds(events, eventId))
@@ -167,10 +173,22 @@ export function dayRoster(events, eventId) {
         continue
       }
       if (r.status === 'approved') seen.status = 'approved'
+      if (!r.removed) delete seen.removed
       seen.addedAt = Math.min(seen.addedAt || 0, r.addedAt || 0)
     }
   }
   return [...byTeam.values()].sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0))
+}
+
+/**
+ * A roster after a device takes a team off it. Only an admin can take away an
+ * approval, so an approved team is marked `removed` instead of dropped.
+ * `approved` is the team's status across the whole Day.
+ */
+export function takeOffRoster(roster, teamId, approved) {
+  const others = roster.filter(r => r.teamId !== teamId)
+  const entry = roster.find(r => r.teamId === teamId)
+  return approved && entry ? [...others, { ...entry, status: 'approved', removed: true }] : others
 }
 
 /** Ids of teams approved for `eventId` (any session of its Day). */

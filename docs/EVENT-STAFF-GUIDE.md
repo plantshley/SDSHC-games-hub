@@ -271,7 +271,7 @@ Use sessions when different groups play at different times, like a morning and a
 | **Overlap two sessions** | Both are open at once, and each device asks **"Which event are you at?"** |
 
 - Sessions show up as `Event · Session`, e.g. `Ag Day · Morning`, and each one has its own row under **Events**.
-- **Approve a team once.** A team you add or approve in one session is approved for every session of the event. Removing or unapproving it also applies to every session. Students can't remove a team that another session is using.
+- **Approve a team once.** A team you add or approve in one session is approved for every session of the event. Removing it in Admin also applies to every session.
 - **Three leaderboards:** the session, the overall event, and All-Time.
 
 ### Managing events
@@ -336,6 +336,7 @@ Students type a team name, pick their **School**, optionally change the two team
 - The app suggests a school based on the team name. Students can pick a different one, or add one that isn't listed. A school added by students stays **pending** until you approve it.
 - A brand-new name creates the team as **pending**, on the event roster as **pending**.
 - Rude names are blocked on the spot.
+- The **✕** next to a team takes it off the roster in every session. An approved team stays approved: its scores still count, and students can pick it again. In Admin it shows as **off roster**. Only **Remove** in Admin takes away the approval.
 - Reachable later via **"Manage roster"** in the game-select header.
 
 **If you pre-created your teams, students can skip past this screen** — just tap "Start playing →". They'll pick their team on the game intros instead.
@@ -388,6 +389,8 @@ If teams are created via the team roster screen, they are created as **pending**
 | **You** | Admin → Events → Manage Teams | Teams approved all-time or for any event | Create, set school, approve, recolor, remove |
 | **You** | Admin → All teams | — | Approve all-time, set school, recolor, rename, delete |
 
+**To change many at once,** check the boxes next to the rows (or **Select all**), then tap the button above the list. This works for the active event roster, pending team names, all teams, schools, and recent scores.
+
 ### The two approvals
 
 These are different buttons controlling different things, and the whole [event-shape](#choose-your-event-shape) system depends on the distinction:
@@ -437,7 +440,7 @@ Students can also add a school from the roster screen. Those arrive as **pending
 
 - **Students** pick it on the roster screen when they add the team.
 - **Manage Teams** has a School field next to the team name.
-- **Admin → All teams** and **Pending team names** have a school dropdown on every team. Points already earned move with the team.
+- **Admin → All teams** and **Pending team names** have a school dropdown on every team. Points already earned move with the team. The team takes the school's colors, unless someone already picked its colors by hand.
 
 ### What counts toward a school
 

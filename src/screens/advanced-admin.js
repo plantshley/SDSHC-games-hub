@@ -61,6 +61,7 @@ import { USE_FIRESTORE } from '../firebase/config.js'
 import { adminSignIn, adminSignOut, onAdminAuthChange } from '../firebase/auth.js'
 import { warmOfflineCache, onWarmupProgress } from '../utils/offline-warmup.js'
 import { attachCombobox } from '../utils/combobox.js'
+import { confirmDialog } from '../utils/confirm-dialog.js'
 import { createSchoolPicker } from '../utils/school-picker.js'
 import { teamLabel, eventLabel, selectableTeams, eventDayKey, dayEventIds, dayRoster } from '../utils/leaderboard-shared.js'
 
@@ -139,6 +140,141 @@ export function createAdvancedAdminScreen() {
   onTap(screen.querySelector('#adv-admin-back'), () => {
     navigate('game-select')
   })
+
+  // ─── Bulk actions ───
+
+  // Ticked rows and search text per section. Kept out here so they survive the
+  // section re-rendering after an action.
+  const ticked = { roster: new Set(), pending: new Set(), teams: new Set(), schools: new Set(), scores: new Set() }
+  const searchText = { teams: '', schools: '' }
+
+  /**
+   * Wire up a section's row checkboxes and the bar above its list.
+   *
+   * @param {HTMLElement} el - the section's content element
+   * @param {string} key - which `ticked` set the section uses
+   * @param {string} noun - what a row is, singular
+   * @param {{ id: string, name: string }[]} items - every item in the section
+   * @param {Array<{
+   *   label: string, done: string, danger?: boolean, together?: boolean,
+   *   applies?: (id: string) => boolean,
+   *   confirm?: (count: string) => { title: string, body: string },
+   *   run: (id: string) => Promise<any>,
+   * }>} actions - `applies` limits an action to some rows (approving skips the
+   *   approved ones). `together` runs every row at once. Leave it off for
+   *   anything that rewrites event rosters, which must go one at a time.
+   * @returns {() => void} call after redrawing rows (search)
+   */
+  function bindBulk(el, key, noun, items, actions) {
+    const set = ticked[key]
+    const names = new Map(items.map(i => [i.id, i.name]))
+    for (const id of set) if (!names.has(id)) set.delete(id)
+    const bar = el.querySelector('.adv-admin-bulk')
+    const all = bar.querySelector('[data-bulk="all"]')
+    const countEl = bar.querySelector('.adv-admin-bulk-count')
+    const btnHost = bar.querySelector('.adv-admin-row-actions')
+    const boxes = () => [...el.querySelectorAll('.adv-admin-list [data-act="tick"]')]
+    const targets = (a) => [...set].filter(id => !a.applies || a.applies(id))
+    const plural = (n) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
+    function paint() {
+      const shown = boxes()
+      for (const b of shown) b.checked = set.has(b.value)
+      const on = shown.filter(b => b.checked).length
+      all.checked = on > 0 && on === shown.length
+      all.indeterminate = on > 0 && on < shown.length
+      // Ticks hold while searching, so say when some are out of view.
+      const hiddenCount = set.size - on
+      countEl.textContent = set.size
+        ? `${set.size} selected${hiddenCount ? ` (${hiddenCount} not shown)` : ''}`
+        : ''
+      actions.forEach((a, i) => {
+        const n = targets(a).length
+        const btn = btnHost.children[i]
+        btn.style.display = n ? '' : 'none'
+        btn.textContent = `${a.label} (${n})`
+      })
+    }
+
+    btnHost.innerHTML = actions
+      .map(a => `<button class="adv-admin-btn ${a.danger ? 'adv-admin-btn-danger' : 'adv-admin-btn-good'}"></button>`)
+      .join('')
+    actions.forEach((a, i) => {
+      btnHost.children[i].addEventListener('click', async () => {
+        const ids = targets(a)
+        if (a.confirm && !(await confirmDialog({
+          ...a.confirm(plural(ids.length)),
+          items: ids.map(id => names.get(id)),
+          confirmLabel: `${a.label} (${ids.length})`,
+          danger: !!a.danger,
+        }))) return
+        const section = el.closest('.adv-admin-section')
+        section.classList.add('adv-admin-busy')
+        let failed = 0
+        const runOne = async (id) => {
+          try {
+            await a.run(id)
+            set.delete(id)
+          } catch (err) {
+            failed++
+            console.error(`bulk ${a.label} failed`, id, err)
+          }
+        }
+        if (a.together) {
+          await Promise.all(ids.map(runOne))
+        } else {
+          for (let k = 0; k < ids.length; k++) {
+            countEl.textContent = `Working… ${k + 1} of ${ids.length}`
+            await runOne(ids[k])
+          }
+        }
+        try {
+          await refreshLists()
+        } finally {
+          section.classList.remove('adv-admin-busy')
+        }
+        flashMessage(failed
+          ? `${a.done} ${ids.length - failed} of ${plural(ids.length)}. The rest failed and are still selected.`
+          : `${a.done} ${plural(ids.length)}`)
+      })
+    })
+    all.addEventListener('change', () => {
+      for (const b of boxes()) {
+        if (all.checked) set.add(b.value)
+        else set.delete(b.value)
+      }
+      paint()
+    })
+    // On the list, not each box, so rows redrawn by a search need no rebinding.
+    el.querySelector('.adv-admin-list').addEventListener('change', (e) => {
+      if (!e.target.matches('[data-act="tick"]')) return
+      if (e.target.checked) set.add(e.target.value)
+      else set.delete(e.target.value)
+      paint()
+    })
+    paint()
+    return paint
+  }
+
+  /** Redraw every section that shows teams, schools, or scores. */
+  async function refreshLists() {
+    await Promise.all([renderRoster(), renderPending(), renderTeams(), renderSchools(), renderScores()])
+  }
+
+  /** @param {(id: string) => string} statusOf - a team's all-time status */
+  const approvesAllTime = (statusOf) => ({
+    label: 'Approve all-time',
+    done: 'Approved',
+    applies: (id) => statusOf(id) !== 'approved',
+    run: approveTeam,
+  })
+  const deletesTeams = {
+    label: 'Delete',
+    done: 'Deleted',
+    danger: true,
+    confirm: (count) => ({ title: `Delete ${count}?`, body: 'All of their score entries are deleted too. This cannot be undone.' }),
+    run: deleteTeam,
+  }
 
   // ─── Section renderers ───
 
@@ -451,10 +587,13 @@ export function createAdvancedAdminScreen() {
     flashMessage(`Created ${parsed.length} ${parsed.length === 1 ? 'session' : 'sessions'}`)
   }
 
+  let rosterEventId = null // the event the roster's ticks belong to
   async function renderRoster() {
     const el = screen.querySelector('#sec-roster')
     const badge = screen.querySelector('#roster-count')
     const activeId = getActiveEventId()
+    if (activeId !== rosterEventId) ticked.roster.clear()
+    rosterEventId = activeId
     if (!activeId) {
       badge.textContent = ''
       el.innerHTML = `<div class="adv-admin-empty">Set an active event above to manage its roster.</div>`
@@ -468,10 +607,12 @@ export function createAdvancedAdminScreen() {
       return
     }
     el.innerHTML = `
+      ${bulkBarHtml()}
       <ul class="adv-admin-list">
         ${roster.map(r => `
           <li class="adv-admin-row" data-id="${r.teamId}">
-            <span class="adv-admin-row-name">${rosterNameHtml(r)}</span>
+            ${tickHtml(r.teamId, r.label)}
+            <span class="adv-admin-row-name">${rosterNameHtml(r)}${offRosterPill(r)}</span>
             ${rosterStatusPill(r.rosterStatus, 'Event')}
             ${rosterStatusPill(r.teamStatus, 'All-Time')}
             <span class="adv-admin-row-actions">
@@ -487,11 +628,30 @@ export function createAdvancedAdminScreen() {
         `).join('')}
       </ul>
     `
+    bindBulk(el, 'roster', 'team', roster.map(r => ({ id: r.teamId, name: r.label })), [
+      {
+        label: 'Approve for event',
+        done: 'Approved',
+        applies: (id) => roster.find(r => r.teamId === id)?.rosterStatus !== 'approved',
+        run: (id) => approveTeamForEvent(activeId, id),
+      },
+      approvesAllTime(id => roster.find(r => r.teamId === id)?.teamStatus),
+      {
+        label: 'Remove',
+        done: 'Removed',
+        danger: true,
+        confirm: (count) => ({
+          title: `Remove ${count} from this event?`,
+          body: 'They are no longer approved for this event, and their event scores no longer count.',
+        }),
+        run: (id) => removeTeamFromEventRoster(activeId, id),
+      },
+    ])
     el.querySelectorAll('.adv-admin-row').forEach(row => {
       const id = row.dataset.id
       onTap(row.querySelector('[data-act="approve-event"]'), async () => {
         await approveTeamForEvent(activeId, id)
-        await renderRoster(); await renderPending()
+        await renderRoster(); await renderPending(); await renderTeams()
       })
       onTap(row.querySelector('[data-act="approve-statewide"]'), async () => {
         await approveTeam(id)
@@ -502,7 +662,7 @@ export function createAdvancedAdminScreen() {
       row.querySelector('[data-act="remove"]')?.addEventListener('click', async () => {
         if (!window.confirm('Remove this team from the event roster? Their event scores will no longer count.')) return
         await removeTeamFromEventRoster(activeId, id)
-        await renderRoster()
+        await renderRoster(); await renderTeams()
       })
     })
   }
@@ -517,11 +677,13 @@ export function createAdvancedAdminScreen() {
       return
     }
     el.innerHTML = `
+      ${bulkBarHtml()}
       <ul class="adv-admin-list">
         ${teams.map(t => {
           const c = getTeamColors(t)
           return `
           <li class="adv-admin-row" data-id="${t.id}">
+            ${tickHtml(t.id, t.name)}
             <span class="adv-admin-row-color" style="background: linear-gradient(135deg, ${c.color1}, ${c.color2})"></span>
             <span class="adv-admin-row-name">${escapeHtml(t.name)}</span>
             <span class="adv-admin-row-meta">created ${formatDate(t.createdAt)}</span>
@@ -536,6 +698,11 @@ export function createAdvancedAdminScreen() {
         `}).join('')}
       </ul>
     `
+    const schoolNames = new Map(schools.map(sc => [sc.id, sc]))
+    bindBulk(el, 'pending', 'team', teams.map(t => ({ id: t.id, name: teamLabel(t, schoolNames) })), [
+      approvesAllTime(id => teams.find(t => t.id === id)?.status),
+      deletesTeams,
+    ])
     el.querySelectorAll('.adv-admin-row').forEach(row => {
       const id = row.dataset.id
       bindSchoolSelect(row, id)
@@ -596,14 +763,14 @@ export function createAdvancedAdminScreen() {
     }
     const rowFor = (t) => teamRowHtml(t, membershipsByTeam.get(t.id) || [], schools)
     el.innerHTML = `
-      <input class="adv-admin-input adv-admin-search" id="teams-search" placeholder="Search teams…" />
-      <ul class="adv-admin-list" id="teams-list">
-        ${teams.map(rowFor).join('')}
-      </ul>
+      <input class="adv-admin-input adv-admin-search" id="teams-search" placeholder="Search teams…" value="${escapeHtml(searchText.teams)}" />
+      ${bulkBarHtml()}
+      <ul class="adv-admin-list" id="teams-list"></ul>
     `
     const list = el.querySelector('#teams-list')
     const search = el.querySelector('#teams-search')
-    search.addEventListener('input', () => {
+    const paintRows = () => {
+      searchText.teams = search.value
       const q = search.value.toLowerCase()
       list.innerHTML = teams
         .filter(t =>
@@ -613,8 +780,14 @@ export function createAdvancedAdminScreen() {
         .map(rowFor)
         .join('')
       bindTeamRows()
-    })
-    bindTeamRows()
+    }
+    paintRows()
+    const schoolMap = new Map(schools.map(sc => [sc.id, sc]))
+    const paintBulk = bindBulk(el, 'teams', 'team', teams.map(t => ({ id: t.id, name: teamLabel(t, schoolMap) })), [
+      approvesAllTime(id => teams.find(t => t.id === id)?.status),
+      deletesTeams,
+    ])
+    search.addEventListener('input', () => { paintRows(); paintBulk() })
 
     function bindTeamRows() {
       list.querySelectorAll('.adv-admin-row').forEach(row => {
@@ -650,6 +823,7 @@ export function createAdvancedAdminScreen() {
     const eventPills = memberships.map(m => scopePill(m.rosterStatus, m.eventName)).join('')
     return `
       <li class="adv-admin-row" data-id="${t.id}">
+        ${tickHtml(t.id, t.name)}
         <span class="adv-admin-row-color" style="background: linear-gradient(135deg, ${c.color1}, ${c.color2})"></span>
         <span class="adv-admin-row-name">${escapeHtml(t.name)}</span>
         ${scopePill(t.status, 'all-time')}
@@ -720,6 +894,7 @@ export function createAdvancedAdminScreen() {
       const c = getTeamColors(sc)
       return `
         <li class="adv-admin-row" data-id="${sc.id}">
+          ${tickHtml(sc.id, sc.name)}
           <span class="adv-admin-row-color" style="background: linear-gradient(135deg, ${c.color1}, ${c.color2})"></span>
           <span class="adv-admin-row-name">${escapeHtml(sc.name)}</span>
           <span class="adv-admin-row-status adv-admin-status-${sc.status}">${sc.status}</span>
@@ -747,8 +922,9 @@ export function createAdvancedAdminScreen() {
         Schools added here are approved right away. Schools added from the roster show as pending until approved here and do not count towards the leaderboard.
       </p>
       ${sorted.length ? `
-        <input class="adv-admin-input adv-admin-search" id="schools-search" placeholder="Search schools…" />
-        <ul class="adv-admin-list" id="schools-list">${sorted.map(rowFor).join('')}</ul>
+        <input class="adv-admin-input adv-admin-search" id="schools-search" placeholder="Search schools…" value="${escapeHtml(searchText.schools)}" />
+        ${bulkBarHtml()}
+        <ul class="adv-admin-list" id="schools-list"></ul>
       ` : `<div class="adv-admin-empty">No schools yet.</div>`}
     `
 
@@ -780,12 +956,29 @@ export function createAdvancedAdminScreen() {
     const list = el.querySelector('#schools-list')
     const search = el.querySelector('#schools-search')
     if (!list) return
-    search.addEventListener('input', () => {
+    const paintRows = () => {
+      searchText.schools = search.value
       const q = search.value.toLowerCase()
       list.innerHTML = sorted.filter(sc => sc.name.toLowerCase().includes(q)).map(rowFor).join('')
       bindSchoolRows()
-    })
-    bindSchoolRows()
+    }
+    paintRows()
+    const paintBulk = bindBulk(el, 'schools', 'school', sorted, [
+      {
+        label: 'Approve',
+        done: 'Approved',
+        applies: (id) => schools.find(sc => sc.id === id)?.status !== 'approved',
+        run: approveSchool,
+      },
+      {
+        label: 'Delete',
+        done: 'Deleted',
+        danger: true,
+        confirm: (count) => ({ title: `Delete ${count}?`, body: 'Their teams and scores stay, with no school.' }),
+        run: deleteSchool,
+      },
+    ])
+    search.addEventListener('input', () => { paintRows(); paintBulk() })
 
     function bindSchoolRows() {
       const refresh = async () => {
@@ -1111,7 +1304,7 @@ export function createAdvancedAdminScreen() {
           ${roster.map(r => `
             <li class="adv-admin-row" data-id="${r.teamId}">
               <span class="adv-admin-row-color" style="background: linear-gradient(135deg, ${r.color1}, ${r.color2})"></span>
-              <span class="adv-admin-row-name">${rosterNameHtml(r)}</span>
+              <span class="adv-admin-row-name">${rosterNameHtml(r)}${offRosterPill(r)}</span>
               ${rosterStatusPill(r.rosterStatus, 'Event')}
               ${rosterStatusPill(r.teamStatus, 'All-Time')}
               <span class="adv-admin-row-actions">
@@ -1174,7 +1367,7 @@ export function createAdvancedAdminScreen() {
         clearTimeout(suggestTimer)
         await schoolPicker.commit()
         const { schoolId } = schoolPicker.getValue()
-        const { teamId } = await getOrCreateTeam(name, colorPicker.getValue(), { schoolId })
+        const { teamId } = await getOrCreateTeam(name, colorPicker.getValue(), { schoolId, colorsPicked })
         await addTeamToEventRoster(eventId, teamId)
         await approveTeamForEvent(eventId, teamId)
         touchedTeams = true
@@ -1225,14 +1418,16 @@ export function createAdvancedAdminScreen() {
       el.innerHTML = `<div class="adv-admin-empty">No scores recorded yet.</div>`
       return
     }
+    // School-play scores (no event) have a school instead of a team.
+    const teamNameOf = (s) => s.teamId ? (teamMap.get(s.teamId)?.name || '(deleted team)')
+      : s.schoolId ? `${schoolNames.get(s.schoolId) || '(deleted school)'} (school play)`
+      : '(no team)'
     el.innerHTML = `
+      ${bulkBarHtml()}
       <ul class="adv-admin-list">
         ${scores.map(s => {
           const team = s.teamId ? teamMap.get(s.teamId) : null
-          // School-play scores (no event) have a school instead of a team.
-          const teamName = s.teamId ? (team?.name || '(deleted team)')
-            : s.schoolId ? `${schoolNames.get(s.schoolId) || '(deleted school)'} (school play)`
-            : '(no team)'
+          const teamName = teamNameOf(s)
           // Show a status badge while the team isn't approved (pending/hidden) so
           // an organizer can see this score won't appear on the public board yet.
           // Read live from the team doc, so a rename/approve here reflects after
@@ -1243,6 +1438,7 @@ export function createAdvancedAdminScreen() {
           const evName = s.eventId ? (eventMap.has(s.eventId) ? eventLabel(eventMap.get(s.eventId)) : '(deleted event)') : ''
           return `
             <li class="adv-admin-row" data-id="${s.id}">
+              ${tickHtml(s.id, `${teamName}, ${s.playerName}, ${s.points} points`)}
               <span class="adv-admin-row-name">${escapeHtml(teamName)}${statusTag} ${'·'} <span class="adv-admin-row-faint">${escapeHtml(s.playerName)}</span></span>
               <span class="adv-admin-row-meta">${escapeHtml(s.gameId)} ${'·'} ${formatDate(s.ts)} ${evName ? `${'·'} ${escapeHtml(evName)}` : ''}</span>
               <span class="adv-admin-row-points">${s.points} pts</span>
@@ -1254,6 +1450,16 @@ export function createAdvancedAdminScreen() {
         }).join('')}
       </ul>
     `
+    bindBulk(el, 'scores', 'score', scores.map(s => ({ id: s.id, name: `${teamNameOf(s)} · ${s.playerName}: ${s.points} pts` })), [
+      {
+        label: 'Delete',
+        done: 'Deleted',
+        danger: true,
+        together: true,
+        confirm: (count) => ({ title: `Delete ${count}?`, body: 'This cannot be undone.' }),
+        run: deleteScore,
+      },
+    ])
     el.querySelectorAll('.adv-admin-row').forEach(row => {
       const id = row.dataset.id
       row.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
@@ -1609,6 +1815,30 @@ function openRenamePrompt(kind, current) {
 function rosterNameHtml(r) {
   if (!r.pendingSchoolName) return escapeHtml(r.label)
   return `${escapeHtml(r.teamName)} ${'·'} ${escapeHtml(r.pendingSchoolName)} <span class="adv-school-pending-pill" title="School awaiting approval">pending</span>`
+}
+
+// An approved team someone took off the roster screen. It stays approved until
+// it is removed here.
+function offRosterPill(r) {
+  return r.removed
+    ? ' <span class="adv-school-pending-pill" title="Taken off the roster on a device. Still approved for the event.">off roster</span>'
+    : ''
+}
+
+/** The "Select all" bar above a list (see bindBulk). */
+function bulkBarHtml() {
+  return `
+    <div class="adv-admin-bulk">
+      <label class="adv-admin-tick adv-admin-tick-all"><input type="checkbox" data-bulk="all" /> Select all</label>
+      <span class="adv-admin-bulk-count" aria-live="polite"></span>
+      <span class="adv-admin-row-actions"></span>
+    </div>
+  `
+}
+
+/** A row's checkbox. The label makes the tap target bigger than the box. */
+function tickHtml(id, name) {
+  return `<label class="adv-admin-tick"><input type="checkbox" data-act="tick" value="${escapeHtml(id)}" aria-label="Select ${escapeHtml(name)}" /></label>`
 }
 
 // Full-word status pill labelled with its scope — "pending · all-time",

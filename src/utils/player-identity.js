@@ -101,6 +101,18 @@ export function teamLineHtml(p) {
     : ''
 }
 
+/** The single-player score in a game's side panel: who is playing, then their score. */
+export function soloScoreHtml(p, scoreId) {
+  return `
+    <span class="adv-sw-sidebar-heading">Score</span>
+    <div class="adv-sw-solo-score">
+      <span class="adv-sw-player-dot" style="${playerDotStyle(p)}"></span>
+      <span class="adv-sw-player-name">${escapeHtml(p.name)}${teamLineHtml(p)}</span>
+      <span class="adv-sw-solo-value" id="${scoreId}">0</span>
+    </div>
+  `
+}
+
 /** Turn popup content: dot, message, and the player's team under it. */
 export function turnPopupHtml(p, text) {
   return `
