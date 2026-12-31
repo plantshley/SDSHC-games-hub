@@ -15,6 +15,7 @@ import { createHelpButton } from '../../utils/help-overlay.js'
 import { createLeaderboardButton } from '../../utils/leaderboard-modal.js'
 import { renderTeamPlayerRows, commitTeams } from '../../utils/team-input.js'
 import { createRunScores } from '../../utils/score-save-status.js'
+import { createGuessGuard, notSavedHtml } from '../../utils/guess-guard.js'
 import { escapeHtml, teamLineHtml, soloScoreHtml, playerDotStyle, paintPlayerDot, turnPopupHtml } from '../../utils/player-identity.js'
 import { typewriter } from '../../utils/typewriter.js'
 import { shuffleArray, transitionTo } from '../../utils/game-helpers.js'
@@ -25,6 +26,9 @@ function genRunId() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
   return `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
 }
+
+// Too quick to have looked at the photo and read four names.
+const FAST_ANSWER_MS = 2500
 
 // ─── HELPERS ───
 
@@ -371,6 +375,7 @@ function createGameplayScreen(players, selection) {
     runId: state.runId,
     getPlayers: () => state.players,
   })
+  const guessGuard = createGuessGuard({ fastMs: FAST_ANSWER_MS, screen: el, players: state.players, runScores })
 
   // Determine which topics to show in the sidebar. Randomized shows a single
   // static "All Topics" entry (its progress is the level pills); single & grouped
@@ -579,6 +584,9 @@ function createGameplayScreen(players, selection) {
     if (cancelled || state.phase === 'complete' || state.phase === 'init') return
     state.round = Math.max(0, Math.min(totalRounds - 1, idx))
     showRound()
+    // Skipping past Next: any notice goes over the new photo, whose clock
+    // restarts once it closes.
+    guessGuard.notice(() => guessGuard.questionShown())
   }
 
   function currentSegmentIdx() {
@@ -841,6 +849,7 @@ function createGameplayScreen(players, selection) {
         btn.style.display = 'none'
       }
     })
+    guessGuard.questionShown()
   }
 
   // ── Reveal Clue ──
@@ -885,6 +894,7 @@ function createGameplayScreen(players, selection) {
     // Track this item as answered (correct or not) so it won't appear as a distractor
     state.answeredIds.add(item.id)
     updateLevelIndicator()
+    guessGuard.answered(state.currentPlayer, isCorrect)
 
     if (isCorrect) {
       buttons[btnIdx].classList.add('adv-fg-correct')
@@ -934,7 +944,9 @@ function createGameplayScreen(players, selection) {
       moreCluesBtn.removeEventListener('pointerdown', nextHandler)
       nextBtnHandler = null
       moreCluesBtn.classList.remove('adv-fg-next-mode')
-
+      guessGuard.notice(goNext)
+    }
+    const goNext = () => {
       // Last item of a single-topic game -> show that topic's impact, then finish.
       // (Grouped/randomized end via advanceTurn -> showCompletion's impact overlay.)
       if (state.round + 1 >= totalRounds && isSingle) {
@@ -990,6 +1002,7 @@ function createGameplayScreen(players, selection) {
   function showCompletion(fromQuit = false) {
     state.phase = 'complete'
     trackGameComplete('adv-field-guide', 'advanced', { playerCount: state.players.length, score: Math.max(...state.players.map(p => p.score)) })
+    guessGuard.stop()
     runScores.finish()
 
     function afterImpact() {
@@ -1024,7 +1037,7 @@ function createGameplayScreen(players, selection) {
             ${sorted.map(p => `
               <div class="adv-sw-completion-row">
                 <span class="adv-sw-completion-dot" style="${playerDotStyle(p)}"></span>
-                <span class="adv-sw-completion-name">${esc(p.name)}</span>
+                <span class="adv-sw-completion-name">${esc(p.name)}${notSavedHtml(runScores, state.players.indexOf(p))}</span>
                 <span class="adv-sw-completion-pts">${p.score} pts</span>
               </div>
             `).join('')}

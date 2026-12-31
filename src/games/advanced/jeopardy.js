@@ -15,6 +15,7 @@ import { createHelpButton } from '../../utils/help-overlay.js'
 import { createLeaderboardButton } from '../../utils/leaderboard-modal.js'
 import { renderTeamPlayerRows, commitTeams } from '../../utils/team-input.js'
 import { createRunScores } from '../../utils/score-save-status.js'
+import { createGuessGuard, notSavedHtml } from '../../utils/guess-guard.js'
 import { escapeHtml, teamLineHtml, playerDotStyle, paintPlayerDot, turnPopupHtml } from '../../utils/player-identity.js'
 import { typewriter } from '../../utils/typewriter.js'
 import { shuffleArray, transitionTo } from '../../utils/game-helpers.js'
@@ -25,6 +26,9 @@ function genRunId() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
   return `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
 }
+
+// Too quick to have read the question and its four choices.
+const FAST_ANSWER_MS = 4000
 
 // ─── INTRO SCREEN ───
 
@@ -133,6 +137,7 @@ function createGameplayScreen(players) {
     runId: state.runId,
     getPlayers: () => state.players,
   })
+  const guessGuard = createGuessGuard({ fastMs: FAST_ANSWER_MS, screen: el, players: state.players, runScores })
 
   const totalCells = allCells.length
 
@@ -281,6 +286,7 @@ function createGameplayScreen(players) {
     qChoices.querySelectorAll('.adv-sw-choice').forEach(btn => {
       onTap(btn, () => handleAnswer(parseInt(btn.dataset.idx), pointValue))
     })
+    guessGuard.questionShown()
   }
 
   function handleAnswer(btnIdx, pointValue) {
@@ -310,6 +316,8 @@ function createGameplayScreen(players) {
       })
     }
 
+    guessGuard.answered(state.currentPlayer, isCorrect)
+
     // Mark answered
     state.currentQuestion.answered = true
     state.questionsRemaining--
@@ -320,7 +328,7 @@ function createGameplayScreen(players) {
     const catComplete = board[state.currentCatIdx].questions.every(q => q.answered)
     const catId = board[state.currentCatIdx].id
 
-    setTimeout(() => {
+    setTimeout(() => guessGuard.notice(() => {
       overlay.style.display = 'none'
       state.ddWager = 0
 
@@ -350,7 +358,7 @@ function createGameplayScreen(players) {
       } else {
         afterImpact()
       }
-    }, isCorrect ? 2000 : 2800)
+    }), isCorrect ? 2000 : 2800)
   }
 
   function markCellAnswered(ci, qi) {
@@ -465,6 +473,7 @@ function createGameplayScreen(players) {
   function showCompletion(fromQuit = false, skipImpact = false) {
     state.phase = 'complete'
     trackGameComplete('adv-jeopardy', 'advanced', { playerCount: state.players.length, score: Math.max(...state.players.map(p => p.score)) })
+    guessGuard.stop()
     runScores.finish()
 
     const afterImpact = () => {
@@ -495,7 +504,7 @@ function createGameplayScreen(players) {
             ${[...state.players].sort((a, b) => b.score - a.score).map(p => `
               <div class="adv-sw-completion-row">
                 <span class="adv-sw-completion-dot" style="${playerDotStyle(p)}"></span>
-                <span class="adv-sw-completion-name">${escapeHtml(p.name)}</span>
+                <span class="adv-sw-completion-name">${escapeHtml(p.name)}${notSavedHtml(runScores, state.players.indexOf(p))}</span>
                 <span class="adv-sw-completion-pts">${p.score} pts</span>
               </div>
             `).join('')}

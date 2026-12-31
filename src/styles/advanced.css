@@ -1409,6 +1409,24 @@
   color: var(--adv-text);
 }
 
+/* Guessing warning (guess-guard.js) */
+.adv-guess-notice {
+  max-width: 560px;
+}
+
+.adv-guess-name {
+  font-family: var(--font-body), monospace;
+  font-weight: 700;
+  color: var(--adv-text);
+}
+
+.adv-guess-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: var(--adv-text-muted);
+}
+
 .adv-sw-completion-pts {
   font-family: var(--font-title), sans-serif;
   font-size: 1rem;

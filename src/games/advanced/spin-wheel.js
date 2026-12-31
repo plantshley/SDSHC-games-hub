@@ -30,6 +30,10 @@ function genRunId() {
 
 const TAU = 2 * Math.PI
 
+// Simulated solo: random tapping reaches 1500 only about half the time, and
+// takes about 40 questions. Someone 60% right needs about 12.
+const POINTS_WRONG = -100
+
 // ─── HELPERS ───
 
 const BURST_COLORS = ['#38cebc', '#b8e84a', '#ff71ce', '#01cdfe', '#b967ff']
@@ -535,6 +539,10 @@ function createGameplayScreen(players) {
     } else {
       buttons[btnIdx].classList.add('adv-sw-wrong')
       buttons[correctBtn].classList.add('adv-sw-correct')
+      const p = state.players[state.currentPlayer]
+      p.score = Math.max(0, p.score + POINTS_WRONG)
+      updateAllScores()
+      flashPenalty()
       const q = state.currentQuestion
       if (q) {
         state.missedQuestions.push({
@@ -574,8 +582,8 @@ function createGameplayScreen(players) {
 
     const delay = isCorrect ? (specialMsg ? 2800 : 2000) : 2800
     state.feedbackTimeout = setTimeout(() => {
-      if (isMultiplayer && state.players[state.currentPlayer].score >= WIN_THRESHOLD) {
-        showCompletion(false, true)
+      if (state.players[state.currentPlayer].score >= WIN_THRESHOLD) {
+        showCompletion(false, isMultiplayer)
         return
       }
       if (allQuestionsAnswered()) {
@@ -619,6 +627,20 @@ function createGameplayScreen(players) {
       p.score += state.spunValue
     }
     updateAllScores()
+  }
+
+  function flashPenalty() {
+    const flash = document.createElement('div')
+    flash.className = 'adv-wg-flash'
+    flash.textContent = `${POINTS_WRONG} pts`
+    flash.style.color = '#ff6193'
+    flash.style.top = '20%' // above the question
+    mainPanel.appendChild(flash)
+    requestAnimationFrame(() => flash.classList.add('adv-wg-flash-show'))
+    setTimeout(() => {
+      flash.classList.remove('adv-wg-flash-show')
+      setTimeout(() => flash.remove(), 300)
+    }, 1500)
   }
 
   function showSpecialPopup(msg) {

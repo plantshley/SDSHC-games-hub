@@ -141,6 +141,7 @@ src/
     profanity.js         # isClean(name) wordlist filter for team-name submissions
     leaderboard-shared.js # pure logic both backends share: team identity, roster join, aggregation
     combobox.js          # styled dropdown wrapped around a text input (replaces native <datalist>)
+    guess-guard.js       # random-guessing warning, then score block (Field Guide, Jeopardy)
     school-picker.js     # combobox + None/Add-new-school/fuzzy auto-pick, for roster + admin modal
     school-match.js      # pure fuzzy school suggestion (suggestSchool) used by the picker
 ```
@@ -386,6 +387,8 @@ Firestore rules deploy from the CLI: `firebase deploy --only firestore:rules` ([
 Every advanced game's intro renders player rows via `team-input.js`. In team mode, each row pairs a player-name input with a school/team dropdown sourced from the event's approved roster, or with no event, this session's teams plus statewide-approved teams (free-typing a new name adds it as pending). The dropdown list grows wider than its field when a "Team · School" label needs it. In casual mode the team line is hidden and `teamId` stays null. Name fields start blank: what someone types is kept in `player.typedName`, and `assignPlayerNames` ([player-identity.js](src/utils/player-identity.js)) sets `player.name` to that, else the team's name (numbered when teammates also left theirs blank, with only the school on the line below), else "Player N". Each game creates one `createRunScores({ gameId, runId, getPlayers })` per run ([src/utils/score-save-status.js](src/utils/score-save-status.js)) and calls `update()` when a score changes, `finish()` at the results screen, and `discard()` when players leave. Any other route change (idle reset, browser Back) settles the run with the points earned so far.
 
 **Live scores:** `update()` saves score docs with `live: true` (throttled, and only when a player has a team or school), and `finish()` settles them with `live: false`. `firestore.rules` lets a kiosk change or delete a score only while it is live, so deploy the rules before a site build that depends on them. The leaderboard modal stays current through `watchLeaderboard`.
+
+**Random guessing:** Trivia Blitz (−50) and Spin the Wheel (−100) take points for a wrong answer, never below 0, and a Spin game ends at 1,500 points, solo or not. Field Guide and Jeopardy have no penalty (owner's choice: clue costs already apply, and Jeopardy stays close to the real game). They use [guess-guard.js](src/utils/guess-guard.js) instead: 4 fast, wrong answers among a player's last 5 show a warning, and a second streak calls `runScores.block(i)`, so that player's run isn't saved (0 points if others in the game are still counted). Slow wrong answers never count, and players with no team or school aren't checked. "Fast" is each game's `FAST_ANSWER_MS`. Connections and Word or Worm limit guesses already.
 
 **Player colors and team lines** come from [player-identity.js](src/utils/player-identity.js): team colors on player dots (teammates get different arrangements of the same two colors), and "Team · School" under names in turn popups and score rows. Use its `escapeHtml` for any name placed in HTML.
 

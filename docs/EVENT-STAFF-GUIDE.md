@@ -359,6 +359,8 @@ Scores save silently, and students see nothing on success. If a save genuinely f
 
 **Scores from a pending team are recorded correctly.** They just don't show publicly until the team is approved. Nothing is lost if you forget — approve afterward and the points appear.
 
+**Random guessing can cost points.** In Trivia Blitz and Spin the Wheel, a wrong answer takes points away. In Field Guide and Soil Jeopardy, a player who gives several fast, wrong answers sees **"Are You Guessing?"** If it keeps up, that player's score for the game isn't saved. Other players in the game aren't affected, and starting a new game clears it.
+
 ### The leaderboard (trophy icon 🏆)
 
 The tabs:

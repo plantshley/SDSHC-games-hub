@@ -119,6 +119,7 @@ export function createRunScores({ gameId, runId, getPlayers }) {
   let timer = 0
   let saved = ''
   let done = false
+  const blocked = new Set() // players whose points don't count (guess-guard.js)
 
   const onLeaderboard = (entries) => entries.some(e => e.teamId || e.schoolId)
 
@@ -126,11 +127,11 @@ export function createRunScores({ gameId, runId, getPlayers }) {
     gameId,
     runId,
     eventId,
-    entries: getPlayers().map(p => ({
+    entries: getPlayers().map((p, i) => ({
       playerName: p.name,
       teamId: p.teamId,
       ...(schoolId && !p.teamId ? { schoolId } : {}),
-      points: p.score,
+      points: blocked.has(i) ? 0 : p.score,
     })),
   })
 
@@ -161,6 +162,18 @@ export function createRunScores({ gameId, runId, getPlayers }) {
   }
 
   const run = {
+    countsForLeaderboard: (index) => Boolean(getPlayers()[index].teamId || schoolId),
+    isBlocked: (index) => blocked.has(index),
+    /**
+     * Stop counting one player's points. The rest of the game's scores still
+     * save, with 0 for this player, so score ids keep matching player order.
+     * With nobody left who counts, the run is dropped.
+     */
+    block(index) {
+      blocked.add(index)
+      if (getPlayers().every((_, i) => blocked.has(i) || !run.countsForLeaderboard(i))) run.discard()
+      else save()
+    },
     save,
     update() {
       if (!done && !timer) timer = setTimeout(save, LIVE_SAVE_MS)
