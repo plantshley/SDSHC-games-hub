@@ -1,7 +1,9 @@
 /**
  * Spots random guessing in games where a wrong answer costs nothing (Field
- * Guide, Jeopardy). The first streak shows a warning. A second one keeps that
- * player's score off the leaderboard for the rest of the run.
+ * Guide, Jeopardy). The first streak shows a warning. A second one drops that
+ * player's score to 0, in the game and on the leaderboard, for the rest of the
+ * run (the games zero it in updateScores). Each player has their own history,
+ * so turns in between don't break a streak.
  *
  * Only answers that are both fast and wrong count: a slow wrong answer is
  * someone trying, and a fast right one is someone who knows it. Players with no
@@ -78,8 +80,8 @@ function showNotice(screen, name, blocked, onDone) {
       <h2 class="adv-sw-completion-heading">${blocked ? 'Score Not Saved' : 'Are You Guessing?'}</h2>
       ${name ? `<p class="adv-guess-name">${escapeHtml(name)}</p>` : ''}
       <p class="adv-sw-completion-detail">${blocked
-        ? 'Too many answers looked like random guesses, so your score for this game won\'t count on the leaderboard. You can keep playing, or start a new game to try again.'
-        : 'It looks like you might be answering with random guesses. Take your time and read each question. If this keeps up, your score won\'t be saved.'}</p>
+        ? 'Too many answers looked like random guesses, so your score is 0 for the rest of this game. You can keep playing, or start a new game to try again.'
+        : 'It looks like you might be answering with random guesses. Take your time and read each question. If this keeps up, your score will drop to 0.'}</p>
       <div class="adv-sw-completion-btns">
         <button class="adv-sw-comp-btn adv-sw-comp-primary">Keep Playing</button>
       </div>

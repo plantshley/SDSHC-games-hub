@@ -58,7 +58,7 @@ function genId() {
 
 /* ─── Raw storage helpers ─── */
 
-// Open leaderboards to repaint after a write (see watchLeaderboard).
+// Called with the storage key after each write (watchLeaderboard, watchChanges).
 const watchers = new Set()
 
 function readJSON(key, fallback) {
@@ -77,7 +77,7 @@ function writeJSON(key, value) {
   } catch (err) {
     console.error('leaderboard-api: failed to write', key, err)
   }
-  watchers.forEach(notify => notify())
+  watchers.forEach(notify => notify(key))
 }
 
 function getTeamsRaw() {
@@ -878,5 +878,21 @@ export function watchLeaderboard(onChange) {
   return () => {
     watchers.delete(notify)
     window.removeEventListener('storage', notify)
+  }
+}
+
+/**
+ * Call `onChange(name)` after a write to 'teams', 'schools', 'events', or
+ * 'scores', in this tab or another. Returns a function that stops the updates.
+ */
+export function watchChanges(names, onChange) {
+  const nameOf = { [K_TEAMS]: 'teams', [K_SCHOOLS]: 'schools', [K_EVENTS]: 'events', [K_SCORES]: 'scores' }
+  const notify = (key) => { if (names.includes(nameOf[key])) onChange(nameOf[key]) }
+  const onStorage = (e) => notify(e.key)
+  watchers.add(notify)
+  window.addEventListener('storage', onStorage)
+  return () => {
+    watchers.delete(notify)
+    window.removeEventListener('storage', onStorage)
   }
 }

@@ -231,7 +231,7 @@ function createGameplayScreen(players) {
 
   addGradientBackground(el, 'spin-wheel')
   const swTopbar = el.querySelector('.adv-sw-topbar')
-  swTopbar.appendChild(createHelpButton('Spin the Wheel', RULES))
+  el.querySelector('.adv-sw-topbar .adv-sw-game-title').after(createHelpButton('Spin the Wheel', RULES))
   swTopbar.appendChild(createLeaderboardButton())
   swTopbar.appendChild(createThemeToggle())
 
@@ -323,18 +323,18 @@ function createGameplayScreen(players) {
       ctx.lineWidth = 2
       ctx.stroke()
 
-      // Label — font size scales with the wheel so labels stay proportionate
-      // at small canvas sizes and don't get oversized at the larger 700px cap.
+      // Label: font size scales with the wheel, so it fills the same share of a
+      // slice at every size.
       ctx.save()
       ctx.translate(cx, cy)
       ctx.rotate(startAngle + sliceArc / 2)
       ctx.fillStyle = isLight ? '#1a2a2e' : '#e0e0e0'
-      const labelPx = Math.max(10, Math.min(16, Math.round(WHEEL_CSS_SIZE * 0.028)))
-      ctx.font = `bold ${labelPx}px "JetBrains Mono", monospace`
+      const labelPx = Math.round(WHEEL_CSS_SIZE * 0.06)
+      ctx.font = `${labelPx}px Silkscreen, "JetBrains Mono", monospace`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       const label = WHEEL_SLICES[i] === 'steal' ? 'STEAL' : WHEEL_SLICES[i] === 'wild' ? 'WILD' : WHEEL_SLICES[i].toString()
-      ctx.fillText(label, r * 0.62, 0)
+      ctx.fillText(label, r * 0.66, 0)
       ctx.restore()
     }
 
@@ -347,6 +347,9 @@ function createGameplayScreen(players) {
     ctx.lineWidth = 3
     ctx.stroke()
   }
+
+  // Canvas text doesn't trigger a font download or redraw by itself.
+  document.fonts.load('24px Silkscreen').then(() => drawWheel(), () => {})
 
   // Redraw wheel when theme changes (stored ref for cleanup)
   const onThemeChange = () => drawWheel()

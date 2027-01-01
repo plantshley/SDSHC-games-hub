@@ -208,7 +208,7 @@ function createGameplayScreen(players, totalRounds) {
 
   addGradientBackground(el, 'word-game')
   const gameTopbar = el.querySelector('.adv-sw-topbar')
-  gameTopbar.appendChild(createHelpButton('Word or Worm?', RULES))
+  el.querySelector('.adv-sw-topbar .adv-sw-game-title').after(createHelpButton('Word or Worm?', RULES))
   gameTopbar.appendChild(createLeaderboardButton())
   gameTopbar.appendChild(createThemeToggle())
 

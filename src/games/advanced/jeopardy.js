@@ -207,7 +207,7 @@ function createGameplayScreen(players) {
 
   addGradientBackground(el, 'jeopardy')
   const jpTopbar = el.querySelector('.adv-sw-topbar')
-  jpTopbar.appendChild(createHelpButton('Soil Jeopardy', RULES))
+  el.querySelector('.adv-sw-topbar .adv-sw-game-title').after(createHelpButton('Soil Jeopardy', RULES))
   jpTopbar.appendChild(createLeaderboardButton())
   jpTopbar.appendChild(createThemeToggle())
 
@@ -373,6 +373,7 @@ function createGameplayScreen(players) {
 
   function updateScores() {
     state.players.forEach((p, i) => {
+      if (runScores.isBlocked(i)) p.score = 0 // caught guessing twice
       const el2 = el.querySelector(`#adv-jp-score-${i}`)
       if (el2) el2.textContent = p.score
     })

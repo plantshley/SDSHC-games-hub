@@ -359,13 +359,15 @@ function createGameplayScreen(players, selection) {
     runId: genRunId(),
     players: players.map(p => ({ ...p, score: 0 })),
     currentPlayer: Math.floor(Math.random() * players.length),
-    phase: 'init', // init | viewing | feedback | complete
+    phase: 'init', // init | viewing | feedback | moving | complete
     round: 0,
     cluesRevealed: 1,
     choices: [],
     correctIdx: -1,
     missedItems: [],
     answeredIds: new Set(),
+    answers: new Map(), // item id -> { options, correctIdx, picked }, to show it again
+    turnTaken: false, // the current player has answered, so the next new photo is someone else's
     playedCategories: new Set(),
     shownImpactIds: new Set(),
   }
@@ -503,7 +505,7 @@ function createGameplayScreen(players, selection) {
 
   addGradientBackground(el, 'field-guide')
   const topbar = el.querySelector('.adv-sw-topbar')
-  topbar.appendChild(createHelpButton('Field Guide', RULES))
+  el.querySelector('.adv-sw-topbar .adv-sw-game-title').after(createHelpButton('Field Guide', RULES))
   topbar.appendChild(createLeaderboardButton())
   topbar.appendChild(createThemeToggle())
 
@@ -527,6 +529,7 @@ function createGameplayScreen(players, selection) {
 
   function updateScores() {
     state.players.forEach((p, i) => {
+      if (runScores.isBlocked(i)) p.score = 0 // caught guessing twice
       const scoreEl = el.querySelector(`#adv-fg-pscore-${i}`)
       if (scoreEl) scoreEl.textContent = p.score
     })
@@ -578,15 +581,32 @@ function createGameplayScreen(players, selection) {
   // ── Navigation (Previous / Skip, level pills, category buttons) ──
 
   // Jump straight to a round, abandoning the current question. Used by all the
-  // manual navigation controls. Keeps the current player's turn (facilitator
-  // override rather than a normal turn advance).
+  // manual navigation controls. Skipping a photo keeps the current player's turn.
   function goToRound(idx) {
-    if (cancelled || state.phase === 'complete' || state.phase === 'init') return
+    if (cancelled || ['complete', 'init', 'moving'].includes(state.phase)) return
     state.round = Math.max(0, Math.min(totalRounds - 1, idx))
-    showRound()
+    clearNext()
     // Skipping past Next: any notice goes over the new photo, whose clock
     // restarts once it closes.
-    guessGuard.notice(() => guessGuard.questionShown())
+    openRound(() => guessGuard.notice(() => guessGuard.questionShown()))
+  }
+
+  /**
+   * Show `state.round`. A new photo goes to the next player if the current one
+   * has answered since their turn began. Looking back at answered photos
+   * doesn't use up a turn.
+   */
+  function openRound(onShown = () => {}) {
+    if (cancelled || state.phase === 'complete') return // quit during a popup
+    const show = () => { showRound(); onShown() }
+    if (!isMultiplayer || !state.turnTaken || state.answers.has(items[state.round].id)) {
+      show()
+      return
+    }
+    state.turnTaken = false
+    state.currentPlayer = (state.currentPlayer + 1) % state.players.length
+    state.phase = 'moving'
+    showTurnPopup(show)
   }
 
   function currentSegmentIdx() {
@@ -622,6 +642,9 @@ function createGameplayScreen(players, selection) {
     const name = el.querySelector('#adv-fg-turn-name')
     paintPlayerDot(dot, p)
     if (name) name.textContent = `${p.name}'s Turn`
+    el.querySelectorAll('.adv-sw-player-row').forEach((row, i) => {
+      row.classList.toggle('adv-sw-player-active', i === state.currentPlayer)
+    })
   }
 
   // ── Floating Points Flash ──
@@ -646,9 +669,6 @@ function createGameplayScreen(players, selection) {
   // ── Advance Turn ──
 
   function advanceTurn() {
-    if (isMultiplayer) {
-      state.currentPlayer = (state.currentPlayer + 1) % state.players.length
-    }
     state.round++
 
     if (state.round >= totalRounds) {
@@ -658,11 +678,8 @@ function createGameplayScreen(players, selection) {
 
     const prevItem = items[state.round - 1]
     const nextItem = items[state.round]
-
-    const proceed = () => {
-      if (isMultiplayer) showTurnPopup(() => showRound())
-      else showRound()
-    }
+    state.phase = 'moving'
+    const proceed = () => openRound()
 
     // Crossed a topic boundary (grouped mode) -> show that topic's impact fact
     if (isGrouped && prevItem.categoryId !== nextItem.categoryId) {
@@ -674,7 +691,7 @@ function createGameplayScreen(players, selection) {
     }
 
     // Crossed into a new level (leveled category mode) -> announce the level
-    if (isLeveled && nextItem.level !== prevItem.level) {
+    if (isLeveled && nextItem.level !== prevItem.level && !state.answers.has(nextItem.id)) {
       showLevelPopup(nextItem.level, proceed)
       return
     }
@@ -764,18 +781,15 @@ function createGameplayScreen(players, selection) {
   // ── Show Round ──
 
   function showRound() {
-    state.phase = 'viewing'
+    if (cancelled || state.phase === 'complete') return // quit during a popup
+    const item = items[state.round]
+    const past = state.answers.get(item.id) // already answered: show it as it was left
+    state.phase = past ? 'feedback' : 'viewing'
     state.cluesRevealed = 0
     clearClueRevealTimers()
-    // Detach any stale Next/Finish handler (e.g. navigating mid-feedback).
-    if (nextBtnHandler) {
-      moreCluesBtn.removeEventListener('pointerdown', nextBtnHandler)
-      nextBtnHandler = null
-      moreCluesBtn.classList.remove('adv-fg-next-mode')
-    }
+    clearNext()
     updateTurnDisplay()
 
-    const item = items[state.round]
     state.playedCategories.add(item.categoryId)
 
     // Update topbar + sidebar
@@ -791,7 +805,7 @@ function createGameplayScreen(players, selection) {
     updateNavButtons()
 
     // Generate choices
-    const { options, correctIdx } = generateChoices(item)
+    const { options, correctIdx } = past || generateChoices(item)
     state.choices = options
     state.correctIdx = correctIdx
 
@@ -818,23 +832,21 @@ function createGameplayScreen(players, selection) {
     }
 
     // Set clues — all start hidden, player taps "Show Clue" to reveal first
-    clueEls[0].textContent = item.clues[0]
-    clueEls[0].classList.add('adv-fg-clue-hidden')
-    clueEls[1].textContent = item.clues[1]
-    clueEls[1].classList.add('adv-fg-clue-hidden')
-    clueEls[2].textContent = item.clues[2]
-    clueEls[2].classList.add('adv-fg-clue-hidden')
+    clueEls.forEach((c, i) => {
+      c.textContent = item.clues[i]
+      c.classList.toggle('adv-fg-clue-hidden', !past)
+    })
 
     // Controls — start at 400 pts with "Show Clue" button
     controlsEl.style.display = ''
     ptsEl.style.display = ''
-    ptsEl.textContent = '400 pts available'
+    ptsEl.textContent = past ? 'Already answered' : '400 pts available'
     moreCluesBtn.style.display = ''
     moreCluesBtn.textContent = 'Show Clue (\u2212100 pts)'
 
-    // Hide significance
-    significanceEl.classList.add('adv-fg-clue-hidden')
-    significanceEl.textContent = ''
+    // Significance shows once the photo is answered
+    significanceEl.classList.toggle('adv-fg-clue-hidden', !past)
+    significanceEl.textContent = past ? `Significance: ${item.significance}` : ''
 
     // Set answer buttons
     const buttons = answersEl.querySelectorAll('.adv-fg-answer-btn')
@@ -843,13 +855,18 @@ function createGameplayScreen(players, selection) {
       if (i < options.length) {
         btn.textContent = options[i]
         btn.style.display = ''
-        btn.style.pointerEvents = ''
+        btn.style.pointerEvents = past ? 'none' : ''
+        if (past) {
+          btn.classList.toggle('adv-fg-correct', i === correctIdx)
+          btn.classList.toggle('adv-fg-wrong', i === past.picked && i !== correctIdx)
+        }
       } else {
         btn.textContent = ''
         btn.style.display = 'none'
       }
     })
-    guessGuard.questionShown()
+    if (past) showNext(item)
+    else guessGuard.questionShown()
   }
 
   // ── Reveal Clue ──
@@ -881,9 +898,8 @@ function createGameplayScreen(players, selection) {
     const isCorrect = btnIdx === state.correctIdx
     const buttons = answersEl.querySelectorAll('.adv-fg-answer-btn')
 
-    // Update category progress (skip if this item was already answered, e.g.
-    // revisited via the Previous button — avoids over-counting).
-    if (categoryProgress[item.categoryId] && !state.answeredIds.has(item.id)) {
+    // Update category progress
+    if (categoryProgress[item.categoryId]) {
       categoryProgress[item.categoryId].answered++
       updateCategoryProgress()
     }
@@ -891,8 +907,11 @@ function createGameplayScreen(players, selection) {
     // Disable all answer buttons
     buttons.forEach(btn => { btn.style.pointerEvents = 'none' })
 
-    // Track this item as answered (correct or not) so it won't appear as a distractor
+    // Track this item as answered (correct or not) so it won't appear as a
+    // distractor, and going back to it shows this answer
     state.answeredIds.add(item.id)
+    state.answers.set(item.id, { options: state.choices, correctIdx: state.correctIdx, picked: btnIdx })
+    state.turnTaken = true
     updateLevelIndicator()
     guessGuard.answered(state.currentPlayer, isCorrect)
 
@@ -900,8 +919,7 @@ function createGameplayScreen(players, selection) {
       buttons[btnIdx].classList.add('adv-fg-correct')
       const pts = (4 - state.cluesRevealed) * 100
       state.players[state.currentPlayer].score += pts
-      updateScores()
-      showPtsFlash(`+${pts}`, true)
+      showPtsFlash(runScores.isBlocked(state.currentPlayer) ? 'Correct!' : `+${pts}`, true)
     } else {
       buttons[btnIdx].classList.add('adv-fg-wrong')
       buttons[state.correctIdx].classList.add('adv-fg-correct')
@@ -916,6 +934,8 @@ function createGameplayScreen(players, selection) {
       })
     }
 
+    updateScores()
+
     // Reveal remaining clues with staggered fade-in, then significance.
     // Track the timers so advancing early (showRound) can cancel them.
     const hiddenClues = clueEls.filter(c => c.classList.contains('adv-fg-clue-hidden'))
@@ -928,22 +948,33 @@ function createGameplayScreen(players, selection) {
     significanceEl.textContent = `Significance: ${item.significance}`
     clueRevealTimers.push(setTimeout(() => significanceEl.classList.remove('adv-fg-clue-hidden'), sigDelay))
 
-    // Replace controls with Next/Finish button (reuse More Clues button styling)
     ptsEl.style.display = 'none'
+    showNext(item)
+  }
+
+  // ── Next / Finish ──
+
+  function clearNext() {
+    nextBtnHandler = null
+    moreCluesBtn.classList.remove('adv-fg-next-mode')
+  }
+
+  /** Turn the clue button into Next or Finish. */
+  function showNext(item) {
     moreCluesBtn.textContent = state.round + 1 >= totalRounds ? 'Finish' : 'Next \u2192'
     moreCluesBtn.style.display = ''
     moreCluesBtn.classList.add('adv-fg-next-mode')
 
-    // Swap handler: remove old revealClue, add advance.
     // `advanced` makes this idempotent — a fast double-tap on the touchscreen
     // can't advance the round twice (which could overrun the items array).
     let advanced = false
     const nextHandler = () => {
       if (cancelled || advanced || state.phase === 'complete') return
+      // Stale: the player skipped or went back instead of tapping Next, and
+      // onTap's listener can't be removed.
+      if (nextBtnHandler !== nextHandler) return
       advanced = true
-      moreCluesBtn.removeEventListener('pointerdown', nextHandler)
-      nextBtnHandler = null
-      moreCluesBtn.classList.remove('adv-fg-next-mode')
+      clearNext()
       guessGuard.notice(goNext)
     }
     const goNext = () => {

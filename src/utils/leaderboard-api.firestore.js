@@ -914,3 +914,30 @@ export function watchLeaderboard(onChange, onError) {
   )
   return () => stops.forEach(stop => stop())
 }
+
+/**
+ * Call `onChange(name)` whenever a named collection ('teams', 'schools',
+ * 'events', 'scores') changes, from this device or another. The first load
+ * doesn't count as a change. Scores watch only the newest 50, so a long history
+ * isn't read again. Returns a function that stops the updates.
+ */
+export function watchChanges(names, onChange) {
+  const sources = {
+    teams: () => collection(getDb(), C_TEAMS),
+    schools: () => collection(getDb(), C_SCHOOLS),
+    events: () => collection(getDb(), C_EVENTS),
+    scores: () => query(collection(getDb(), C_SCORES), orderBy('ts', 'desc'), fbLimit(50)),
+  }
+  const stops = names.map(name => {
+    let first = true
+    return onSnapshot(
+      sources[name](),
+      () => {
+        if (first) first = false
+        else onChange(name)
+      },
+      err => console.error(`live ${name} updates stopped`, err)
+    )
+  })
+  return () => stops.forEach(stop => stop())
+}

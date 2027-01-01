@@ -3,6 +3,8 @@
  * Shows game rules/instructions in a dismissible popup.
  */
 
+import { ADVANCED_GAMES } from '../data/advanced-game-registry.js'
+
 /**
  * Creates a (?) button that shows a help overlay when tapped.
  * @param {string} title - Game title
@@ -37,11 +39,14 @@ function showHelpOverlay(title, rules) {
     overlay.dataset.mode = app.dataset.mode || 'advanced'
     if (app.dataset.theme) overlay.dataset.theme = app.dataset.theme
   }
+  // Bullets are the game's own symbol. U+FE0E keeps it a plain glyph in the
+  // accent color where a device would otherwise draw an emoji.
+  const icon = ADVANCED_GAMES.find(g => g.title === title)?.icon || '\u25C6'
   overlay.innerHTML = `
     <div class="adv-help-card">
       <h3 class="adv-help-title">How to Play: ${title}</h3>
       <ul class="adv-help-rules">
-        ${rules.map(r => `<li>${r}</li>`).join('')}
+        ${rules.map(r => `<li data-icon="${icon}\uFE0E">${r}</li>`).join('')}
       </ul>
       <button class="adv-help-dismiss">Got it</button>
     </div>

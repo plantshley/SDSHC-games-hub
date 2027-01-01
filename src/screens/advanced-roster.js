@@ -42,11 +42,13 @@ import {
 } from '../utils/leaderboard-api.js'
 import { addGradientBackground } from '../utils/gradient-bg.js'
 import { createThemeToggle } from '../utils/theme-toggle.js'
+import { watchWhileShown } from '../utils/live-data.js'
 import { confirmDialog } from '../utils/confirm-dialog.js'
 import { isClean } from '../utils/profanity.js'
 import { createColorSwatchPicker, deriveTeamColors, getTeamColors } from '../utils/team-colors.js'
 import { getPlayMode, setPlayMode, getSessionSchool, setSessionSchool } from './advanced-play-mode.js'
 import { attachCombobox } from '../utils/combobox.js'
+import { teamDotStyle } from '../utils/player-identity.js'
 import { createSchoolPicker } from '../utils/school-picker.js'
 import { teamLabel, eventLabel, dayApprovedTeamIds, dayEventIds, normalizeName } from '../utils/leaderboard-shared.js'
 
@@ -101,7 +103,7 @@ export function createAdvancedRosterScreen() {
   // with their approved school only; a team whose school isn't approved keeps
   // that link (so picking it doesn't create a duplicate) but never shows the
   // unapproved name.
-  let knownTeams = []
+  let knownTeams = null // null until the first load
   async function loadKnownTeams() {
     try {
       const [teams, events, schools] = await Promise.all([listAllTeams(), listEvents(), listApprovedSchools()])
@@ -113,9 +115,10 @@ export function createAdvancedRosterScreen() {
         .sort((a, b) => a.label.localeCompare(b.label))
     } catch (err) {
       console.error('team list failed', err)
+      if (!knownTeams) knownTeams = []
     }
+    teamCombo.refresh() // the list may already be open
   }
-  loadKnownTeams()
 
   // The Back button returns to wherever the user came from. Coming from
   // "Manage roster" on game-select sets a sessionStorage hint; otherwise we
@@ -143,13 +146,13 @@ export function createAdvancedRosterScreen() {
   schoolRow.appendChild(schoolPicker.el)
 
   const teamCombo = attachCombobox(input, {
-    getOptions: () => knownTeams.map(k => ({
+    getOptions: () => (knownTeams || []).map(k => ({
       value: k.team.id,
       label: k.team.name,
       sublabel: k.school ? k.school.name : '',
       known: k,
     })),
-    emptyText: 'No approved teams yet. Type a new name.',
+    emptyText: () => knownTeams ? 'No approved teams yet. Type a new name.' : 'Loading teams…',
     onSelect: (option) => {
       input.value = option.label
       const { team, school } = option.known
@@ -164,6 +167,7 @@ export function createAdvancedRosterScreen() {
       showError('')
     },
   })
+  loadKnownTeams()
 
   // Suggest a school from the team name as it's typed (debounced). The picker
   // ignores this once someone picks a school by hand.
@@ -305,11 +309,14 @@ export function createAdvancedRosterScreen() {
     navigate('game-select')
   })
 
+  let rosterTurn = 0
   async function renderRoster() {
+    const turn = ++rosterTurn
     const list = screen.querySelector('#adv-roster-list')
     const [entries, events] = eventId
       ? await Promise.all([getEventRoster(eventId), listEvents()])
       : [[], []]
+    if (turn !== rosterTurn) return // a newer redraw has started
     const roster = entries.filter(r => !r.removed)
     const hasSessions = dayEventIds(events, eventId).length > 1
     if (roster.length === 0) {
@@ -318,11 +325,11 @@ export function createAdvancedRosterScreen() {
     }
     // A school still awaiting approval shows by name with a pending pill.
     const nameHtml = (r) => r.pendingSchoolName
-      ? `${escapeHtml(r.teamName)} ${'·'} ${escapeHtml(r.pendingSchoolName)} <span class="adv-school-pending-pill" title="School awaiting approval">pending</span>`
+      ? `${escapeHtml(r.teamName)} ${'·'} ${escapeHtml(r.pendingSchoolName)} <span class="adv-school-pending-pill" title="School awaiting approval">pending school</span>`
       : escapeHtml(r.label)
     list.innerHTML = roster.map(r => `
       <li class="adv-roster-row" data-id="${r.teamId}">
-        <span class="adv-roster-color" style="background: linear-gradient(135deg, ${r.color1}, ${r.color2})"></span>
+        <span class="adv-roster-color" style="${teamDotStyle(r.color1, r.color2)}"></span>
         <span class="adv-roster-name">${nameHtml(r)}</span>
         <span class="adv-roster-status adv-roster-status-${r.rosterStatus}">${r.rosterStatus}</span>
         <button class="adv-roster-remove" data-id="${r.teamId}" title="Remove" aria-label="Remove ${escapeHtml(r.label)}">✕</button>
@@ -376,6 +383,18 @@ export function createAdvancedRosterScreen() {
   })()
 
   renderRoster()
+
+  // Approvals, removals, and new teams from admin or another device.
+  watchWhileShown(screen, ['teams', 'schools', 'events'], async (changed) => {
+    if (eventGone) return
+    if (changed.has('schools')) schoolPicker.refresh()
+    loadKnownTeams()
+    renderRoster()
+    if (eventId && changed.has('events')) {
+      const ev = await getEventById(eventId).catch(() => undefined)
+      if (ev === null) handleEventGone()
+    }
+  })
 
   return screen
 }
@@ -466,7 +485,7 @@ function createSchoolChoiceScreen() {
     }
   })
 
-  listApprovedSchools()
+  const loadSchools = () => listApprovedSchools()
     .then(list => {
       schools = list.sort((a, b) => a.name.localeCompare(b.name))
       // A school picked earlier may have been merged away or deleted since.
@@ -475,12 +494,15 @@ function createSchoolChoiceScreen() {
         input.value = ''
       }
       if (schools.length === 0) showError('No schools have been approved yet. Go back and play casually.')
+      else if (errorEl.textContent.startsWith('No schools')) showError('')
       combo.refresh()
     })
     .catch(err => {
       console.error('school list failed', err)
       showError("Couldn't load the school list. Check the connection and try again.")
     })
+  loadSchools()
+  watchWhileShown(screen, ['schools'], loadSchools)
 
   const returnTo = sessionStorage.getItem('sdshc-roster-return')
   sessionStorage.removeItem('sdshc-roster-return')

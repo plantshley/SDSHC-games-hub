@@ -29,6 +29,7 @@ import {
   watchLeaderboard,
 } from './leaderboard-api.js'
 import { flushLiveScores } from './score-save-status.js'
+import { teamDotStyle } from './player-identity.js'
 import { navigateRaw } from '../router.js'
 import { onTap } from './tap.js'
 
@@ -330,7 +331,7 @@ function renderColoredTable(rows, kind) {
         ${rows.map((r, i) => `
           <tr style="--team-c1: ${r.color1}; --team-c2: ${r.color2}">
             <td class="adv-lb-col-rank">${r.rank}</td>
-            <td class="adv-lb-col-team"><span class="adv-lb-team-dot" style="background: linear-gradient(135deg, ${r.color1}, ${r.color2})"></span>${nameHtml(r, kind)}</td>
+            <td class="adv-lb-col-team"><span class="adv-lb-team-dot" style="${teamDotStyle(r.color1, r.color2)}"></span>${nameHtml(r, kind)}</td>
             ${rowCells(r, kind)}
           </tr>
         `).join('')}
@@ -405,7 +406,7 @@ function renderRestTable(rows, startRank, tinted, kind) {
         ${rows.map((r, i) => `
           <tr ${tinted ? `style="--team-c1: ${r.color1}; --team-c2: ${r.color2}"` : ''}>
             <td class="adv-lb-col-rank">${r.rank}</td>
-            <td class="adv-lb-col-team">${tinted ? `<span class="adv-lb-team-dot" style="background: linear-gradient(135deg, ${r.color1}, ${r.color2})"></span>` : ''}${nameHtml(r, kind)}</td>
+            <td class="adv-lb-col-team">${tinted ? `<span class="adv-lb-team-dot" style="${teamDotStyle(r.color1, r.color2)}"></span>` : ''}${nameHtml(r, kind)}</td>
             ${rowCells(r, kind)}
           </tr>
         `).join('')}

@@ -1784,8 +1784,9 @@ export const RULES = [
   'Tap one of four answer choices to guess.',
   'Correct answers earn points based on clues used (400 / 300 / 200 / 100 pts).',
   'Wrong answers earn 0 points. The correct answer is shown.',
-  'Several fast, wrong answers close together count as guessing. After one warning, your score won\'t be saved.',
+  'Several fast, wrong answers close together count as guessing. After one warning, your score drops to 0 for the rest of the game.',
   'Pick a single category to play numbered levels that get trickier as you advance.',
+  'You can go back to earlier photos. Answered ones show the answer, and skipped ones still earn points.',
   'After completing a category, a brief soil health fact is revealed.',
   'Player with the most points wins!',
 ]

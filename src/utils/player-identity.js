@@ -82,12 +82,20 @@ export function assignPlayerColors(players) {
   }
 }
 
-/** CSS for a player's dot. Team dots get a ring so black or white still shows. */
+/**
+ * CSS for a team's dot, the same everywhere: a flat circle, half and half. Only
+ * black and white get an outline, since they vanish in one theme or the other.
+ */
+export function teamDotStyle(color1, color2) {
+  const bg = color2 && color2 !== color1
+    ? `linear-gradient(90deg, ${color1} 50%, ${color2} 50%)`
+    : color1
+  const faint = [color1, color2].some(c => c && (luminance(c) < 0.03 || luminance(c) > 0.9))
+  return `background: ${bg};${faint ? ' box-shadow: 0 0 0 1px var(--adv-text-muted);' : ''}`
+}
+
 export function playerDotStyle(p) {
-  const bg = p.color2 && p.color2 !== p.color
-    ? `linear-gradient(135deg, ${p.color} 50%, ${p.color2} 50%)`
-    : p.color
-  return `background: ${bg};${p.teamColors ? ' box-shadow: 0 0 0 1px var(--adv-text-muted);' : ''}`
+  return teamDotStyle(p.color, p.color2)
 }
 
 export function paintPlayerDot(el, p) {

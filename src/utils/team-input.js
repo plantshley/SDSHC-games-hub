@@ -39,6 +39,7 @@ import {
 } from './leaderboard-api.js'
 import { isClean } from './profanity.js'
 import { getPlayMode, setPlayMode, getSessionSchool } from '../screens/advanced-play-mode.js'
+import { watchWhileShown } from './live-data.js'
 import { attachCombobox } from './combobox.js'
 import { normalizeName } from './leaderboard-shared.js'
 import { setPlayerTeam, assignPlayerNames, assignPlayerColors, playerDotStyle, paintPlayerDot } from './player-identity.js'
@@ -50,6 +51,13 @@ const rosterByContainer = new WeakMap()
 // Player object → its row's resolveTeam fn, so commitTeams(players) can force a
 // typed-but-uncommitted team name to resolve before a game snapshots players.
 const resolverByPlayer = new WeakMap()
+
+// Row → repaint its "on roster" / "awaiting approval" mark and open dropdown
+// after the roster changed on another device.
+const refresherByRow = new WeakMap()
+
+// Containers already being watched, so a rebuild doesn't watch twice.
+const watched = new WeakSet()
 
 /**
  * Dropdown options for a row: this event's APPROVED roster only. Pending teams
@@ -344,6 +352,12 @@ function attachTeamRowHandlers(row, player, i, players, eventId, roster, opts) {
   let chain = Promise.resolve()
   let resolvedVal = null   // value last resolved onto player.teamId
 
+  function showStatus(entry) {
+    const approved = !!entry && entry.rosterStatus === 'approved'
+    fb.className = `adv-team-feedback adv-team-feedback-${approved ? 'approved' : 'pending'}`
+    fb.textContent = approved ? '✓ on roster' : '↻ awaiting approval'
+  }
+
   const resolveTeam = () => {
     const val = input.value.trim()
     if (!val) {
@@ -407,13 +421,7 @@ function attachTeamRowHandlers(row, player, i, players, eventId, roster, opts) {
           setPlayerTeam(player, rEntry)
           refreshPlayers(owner, players)
         }
-        if (rEntry && rEntry.rosterStatus === 'approved') {
-          fb.className = 'adv-team-feedback adv-team-feedback-approved'
-          fb.textContent = '✓ on roster'
-        } else {
-          fb.className = 'adv-team-feedback adv-team-feedback-pending'
-          fb.textContent = '↻ awaiting approval'
-        }
+        showStatus(rEntry)
       } catch (err) {
         // addTeamToEventRoster reads the event doc first, so a deleted event
         // surfaces here without an extra read before every team commit.
@@ -450,7 +458,7 @@ function attachTeamRowHandlers(row, player, i, players, eventId, roster, opts) {
   })
   // Attached before the Enter handler below so picking a row with Enter wins
   // over Enter's blur-to-commit.
-  attachCombobox(input, {
+  const combo = attachCombobox(input, {
     getOptions: () => teamOptions(currentRoster()),
     emptyText: 'No approved teams yet. Type your team name.',
     onSelect: (option) => {
@@ -458,6 +466,14 @@ function attachTeamRowHandlers(row, player, i, players, eventId, roster, opts) {
       player.teamName = option.label
       resolveTeam()
     },
+  })
+  refresherByRow.set(row, (fresh) => {
+    combo.refresh()
+    // Only a settled team: while someone is typing, the mark stays cleared.
+    if (!player.teamId || input.value.trim() !== resolvedVal) return
+    const entry = fresh.find(r => r.teamId === player.teamId)
+    if (entry) setPlayerTeam(player, entry)
+    showStatus(entry)
   })
   input.addEventListener('change', resolveTeam)
   input.addEventListener('blur', resolveTeam)
@@ -472,13 +488,7 @@ function attachTeamRowHandlers(row, player, i, players, eventId, roster, opts) {
   if (player.teamId) {
     resolvedVal = player.teamName
     const rEntry = roster.find(r => r.teamId === player.teamId)
-    if (rEntry && rEntry.rosterStatus === 'approved') {
-      fb.className = 'adv-team-feedback adv-team-feedback-approved'
-      fb.textContent = '✓ on roster'
-    } else if (rEntry) {
-      fb.className = 'adv-team-feedback adv-team-feedback-pending'
-      fb.textContent = '↻ awaiting approval'
-    }
+    if (rEntry) showStatus(rEntry)
   } else if (player.teamName) {
     // Row was rebuilt with typed text that hadn't committed yet (e.g. the
     // field was focused when another player was added). Commit it now so the
@@ -516,6 +526,27 @@ async function buildTeamModeRows(container, players, eventId, opts) {
   players.forEach((p, i) =>
     container.appendChild(buildTeamRow(p, i, players, eventId, roster, opts))
   )
+  if (watched.has(container)) return
+  watched.add(container)
+  watchWhileShown(container, ['teams', 'schools', 'events'], async () => {
+    // The game has started, or the rows switched to casual.
+    if (!container.isConnected || container.dataset.rowMode !== 'team') return
+    const current = getActiveEventId()
+    if (!current) return
+    const [fresh, event] = await Promise.all([
+      getEventRoster(current).catch(() => null),
+      getEventById(current).catch(() => undefined),
+    ])
+    if (container.dataset.rowMode !== 'team') return
+    if (event === null) {
+      switchToCasualForDeletedEvent(container, players, current, opts)
+      return
+    }
+    if (!fresh) return
+    rosterByContainer.set(container, fresh)
+    for (const row of liveRows(container)) refresherByRow.get(row)?.(fresh)
+    refreshPlayers(container, players)
+  })
 }
 
 function reconcileTeamRows(container, players, eventId, opts) {

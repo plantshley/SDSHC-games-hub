@@ -479,7 +479,7 @@ export const WIN_THRESHOLD = 1500
 export { PLAYER_COLORS } from './shared.js'
 
 export const INSTRUCTIONS = {
-  intro: 'Tap to spin, choose a category, and test your soil science knowledge. First to reach 1500 points wins! Wrong answers cost 100 points.',
+  intro: 'Tap to spin, choose a category, and test your soil science knowledge. First to reach 1500 points wins! Wrong answers deduct 100 points.',
   completion: 'Outstanding work! You\'ve demonstrated expert-level soil science knowledge.',
 }
 
@@ -489,7 +489,7 @@ export const RULES = [
   'Correct answers earn the points shown on the wheel.',
   'WILD doubles your score, then you pick a category for the next player.',
   'STEAL lets you choose a player and steal 100 pts from them (multiplayer).',
-  'Wrong answers cost 100 pts, but a score never drops below 0.',
+  'Wrong answers deduct 100 pts, but a score can never drop below 0.',
   'First player to reach 1500 points wins! A solo game also ends at 1500.',
 ]
 

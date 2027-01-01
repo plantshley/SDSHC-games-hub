@@ -372,6 +372,9 @@ function createGameplayScreen(players, rounds) {
     const name = el.querySelector('#adv-cn-turn-name')
     paintPlayerDot(dot, state.players[state.currentPlayer])
     if (name) name.textContent = `${state.players[state.currentPlayer].name}'s Turn`
+    el.querySelectorAll('.adv-sw-player-row').forEach((row, i) => {
+      row.classList.toggle('adv-sw-player-active', i === state.currentPlayer)
+    })
   }
 
   // ── Tile selection ──
@@ -891,7 +894,7 @@ function createGameplayScreen(players, rounds) {
 
   addGradientBackground(el, 'connections')
   const topbar = el.querySelector('.adv-sw-topbar')
-  topbar.appendChild(createHelpButton('Conservation Connections', RULES))
+  el.querySelector('.adv-sw-topbar .adv-sw-game-title').after(createHelpButton('Conservation Connections', RULES))
   topbar.appendChild(createLeaderboardButton())
   topbar.appendChild(createThemeToggle())
 

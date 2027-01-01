@@ -49,18 +49,23 @@ export function confirmDialog({ title, body = '', items = [], confirmLabel, dang
     const finish = (value) => {
       if (settled) return
       settled = true
-      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('hashchange', cancel)
       overlay.classList.remove('adv-color-show')
       setTimeout(() => overlay.remove(), 200)
       resolve(value)
     }
     const cancel = () => finish(false)
-    const onKey = (e) => { if (e.key === 'Escape') cancel() }
+    // Captured on window, so Escape closes this and not a modal underneath.
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      cancel()
+    }
     overlay.querySelector('[data-act="cancel"]').addEventListener('click', cancel)
     overlay.querySelector('[data-act="confirm"]').addEventListener('click', () => finish(true))
     overlay.addEventListener('click', (e) => { if (e.target === overlay) cancel() })
-    document.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     // An idle reset or browser Back while it is open counts as Cancel.
     window.addEventListener('hashchange', cancel)
     document.body.appendChild(overlay)

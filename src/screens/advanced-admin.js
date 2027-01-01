@@ -62,6 +62,8 @@ import { adminSignIn, adminSignOut, onAdminAuthChange } from '../firebase/auth.j
 import { warmOfflineCache, onWarmupProgress } from '../utils/offline-warmup.js'
 import { attachCombobox } from '../utils/combobox.js'
 import { confirmDialog } from '../utils/confirm-dialog.js'
+import { teamDotStyle } from '../utils/player-identity.js'
+import { watchWhileShown } from '../utils/live-data.js'
 import { createSchoolPicker } from '../utils/school-picker.js'
 import { teamLabel, eventLabel, selectableTeams, eventDayKey, dayEventIds, dayRoster } from '../utils/leaderboard-shared.js'
 
@@ -147,9 +149,50 @@ export function createAdvancedAdminScreen() {
   // section re-rendering after an action.
   const ticked = { roster: new Set(), pending: new Set(), teams: new Set(), schools: new Set(), scores: new Set() }
   const searchText = { teams: '', schools: '' }
+  let newSchoolText = ''
+  // The last row ticked per section, where a Shift-click range starts.
+  const anchors = {}
+
+  // Sections redraw from several places at once (an action here, a change on
+  // another device). Each drawing takes a turn, and only the newest finishes.
+  // A live redraw also checks, once its data is in, that nobody has started
+  // using the section in the meantime; if so it waits again.
+  const turns = {}
+  let drawingLive = false
+  function takeTurn(key) {
+    const mine = turns[key] = (turns[key] || 0) + 1
+    const live = drawingLive
+    return () => {
+      if (turns[key] !== mine) return false
+      if (live && isHeld(key)) {
+        waiting.add(key)
+        return false
+      }
+      return true
+    }
+  }
+
+  /** Remember a section's scroll position and search caret across a redraw. */
+  function keepPlace(el) {
+    const top = el.querySelector('.adv-admin-list')?.scrollTop || 0
+    const a = document.activeElement
+    const search = a && el.contains(a) && a.matches('.adv-admin-search')
+      ? { start: a.selectionStart, end: a.selectionEnd } : null
+    return () => {
+      const list = el.querySelector('.adv-admin-list')
+      if (list && top) list.scrollTop = top
+      const box = search && el.querySelector('.adv-admin-search')
+      if (box) {
+        box.focus({ preventScroll: true })
+        box.setSelectionRange(search.start, search.end)
+      }
+    }
+  }
 
   /**
-   * Wire up a section's row checkboxes and the bar above its list.
+   * Wire up a section's row checkboxes and the bar above its list. Ctrl-click
+   * (Cmd on a Mac) anywhere on a row ticks it, and Shift-click ticks every row
+   * from the last one.
    *
    * @param {HTMLElement} el - the section's content element
    * @param {string} key - which `ticked` set the section uses
@@ -210,6 +253,8 @@ export function createAdvancedAdminScreen() {
         }))) return
         const section = el.closest('.adv-admin-section')
         section.classList.add('adv-admin-busy')
+        // The section may have been redrawn while the dialog was open.
+        const progress = section.querySelector('.adv-admin-bulk-count') || countEl
         let failed = 0
         const runOne = async (id) => {
           try {
@@ -224,7 +269,7 @@ export function createAdvancedAdminScreen() {
           await Promise.all(ids.map(runOne))
         } else {
           for (let k = 0; k < ids.length; k++) {
-            countEl.textContent = `Working… ${k + 1} of ${ids.length}`
+            progress.textContent = `Working… ${k + 1} of ${ids.length}`
             await runOne(ids[k])
           }
         }
@@ -232,6 +277,7 @@ export function createAdvancedAdminScreen() {
           await refreshLists()
         } finally {
           section.classList.remove('adv-admin-busy')
+          drawWaiting()
         }
         flashMessage(failed
           ? `${a.done} ${ids.length - failed} of ${plural(ids.length)}. The rest failed and are still selected.`
@@ -246,11 +292,36 @@ export function createAdvancedAdminScreen() {
       paint()
     })
     // On the list, not each box, so rows redrawn by a search need no rebinding.
-    el.querySelector('.adv-admin-list').addEventListener('change', (e) => {
+    const list = el.querySelector('.adv-admin-list')
+    const mark = (id, on) => { if (on) set.add(id); else set.delete(id) }
+    list.addEventListener('change', (e) => {
       if (!e.target.matches('[data-act="tick"]')) return
-      if (e.target.checked) set.add(e.target.value)
-      else set.delete(e.target.value)
+      mark(e.target.value, e.target.checked)
+      anchors[key] = e.target.value
       paint()
+    })
+    const isMultiClick = (e) => (e.shiftKey || e.ctrlKey || e.metaKey)
+      && e.target.closest('.adv-admin-row')
+      && !e.target.closest('button, select, a, input:not([data-act="tick"])')
+    // Keep Shift-click from selecting the text in between.
+    list.addEventListener('mousedown', (e) => { if (e.shiftKey && isMultiClick(e)) e.preventDefault() })
+    list.addEventListener('click', (e) => {
+      if (!isMultiClick(e)) return
+      e.preventDefault()
+      const id = e.target.closest('.adv-admin-row').dataset.id
+      const ids = boxes().map(b => b.value)
+      const from = ids.indexOf(anchors[key])
+      if (e.shiftKey && from >= 0) {
+        // The range follows the row it starts from: ticked, or unticked.
+        const on = set.has(anchors[key])
+        const to = ids.indexOf(id)
+        for (const k of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) mark(k, on)
+      } else {
+        mark(id, !set.has(id))
+        anchors[key] = id
+      }
+      // Later, because the browser puts a canceled checkbox back after this.
+      setTimeout(paint)
     })
     paint()
     return paint
@@ -276,20 +347,94 @@ export function createAdvancedAdminScreen() {
     run: deleteTeam,
   }
 
+  // ─── Changes from other devices ───
+
+  const liveSections = [
+    { key: 'active', id: 'sec-active-event', uses: ['events'], draw: () => renderActiveEvent() },
+    { key: 'roster', id: 'sec-roster', uses: ['teams', 'schools', 'events'], draw: () => renderRoster() },
+    { key: 'pending', id: 'sec-pending', uses: ['teams', 'schools'], draw: () => renderPending() },
+    { key: 'teams', id: 'sec-teams', uses: ['teams', 'schools', 'events'], draw: () => renderTeams() },
+    { key: 'schools', id: 'sec-schools', uses: ['teams', 'schools'], draw: () => renderSchools() },
+    { key: 'events', id: 'sec-events', uses: ['events'], draw: () => renderEvents() },
+    // Games save as they go, so this one changes often. Hold it to one redraw
+    // every few seconds, or rows would keep moving under the pointer.
+    { key: 'scores', id: 'sec-scores', uses: ['scores', 'teams', 'schools', 'events'], every: 3000, draw: () => renderScores() },
+  ]
+  const waiting = new Set() // sections with changes not drawn yet
+  const lastDrawn = {}
+  let pressedEl = null // what a finger or mouse button is down on
+  let waitTimer = 0
+
+  /** True while a redraw would interrupt someone: a press, or a field in use. */
+  function inUse(el) {
+    if (pressedEl && el.contains(pressedEl)) return true
+    const a = document.activeElement
+    return !!a && el.contains(a)
+      && a.matches('select, input:not([type="checkbox"]):not([type="radio"]):not(.adv-admin-search)')
+  }
+
+  // A bulk action draws everything again when it's done.
+  const isHeld = (key) => !!screen.querySelector('.adv-admin-busy')
+    || inUse(screen.querySelector(`#${liveSections.find(s => s.key === key).id}`))
+
+  /** Redraw the sections that changed, leaving any in use for later. */
+  function drawWaiting() {
+    for (const s of liveSections) {
+      if (!waiting.has(s.key) || isHeld(s.key)) continue
+      const wait = (lastDrawn[s.key] || 0) + (s.every || 0) - Date.now()
+      if (wait > 0) {
+        clearTimeout(waitTimer)
+        waitTimer = setTimeout(drawWaiting, wait)
+        continue
+      }
+      waiting.delete(s.key)
+      lastDrawn[s.key] = Date.now()
+      drawingLive = true // read by takeTurn, before draw() first waits
+      const drawing = s.draw()
+      drawingLive = false
+      drawing.catch(err => console.error('redraw failed', s.key, err))
+    }
+  }
+
+  let releaseTimer = 0
+  screen.addEventListener('pointerdown', (e) => {
+    clearTimeout(releaseTimer)
+    pressedEl = e.target
+  }, true)
+  // After the click that follows the press has been handled.
+  const release = () => {
+    clearTimeout(releaseTimer)
+    releaseTimer = setTimeout(() => { pressedEl = null; drawWaiting() }, 300)
+  }
+  screen.addEventListener('pointerup', release, true)
+  screen.addEventListener('pointercancel', release, true)
+  screen.addEventListener('focusout', () => setTimeout(drawWaiting))
+
+  let stopWatching = null
+  function watchForChanges() {
+    if (stopWatching) stopWatching()
+    stopWatching = watchWhileShown(screen, ['teams', 'schools', 'events', 'scores'], (changed) => {
+      for (const s of liveSections) if (s.uses.some(u => changed.has(u))) waiting.add(s.key)
+      drawWaiting()
+    })
+  }
+
   // ─── Section renderers ───
 
   // Event creator state, kept outside renderActiveEvent so a half-filled form
   // survives the section re-rendering after an action elsewhere on the page.
   // `sessions` is null for a single event, else one entry per session row.
-  const creator = { name: '', sessions: null }
+  const creator = { name: '', when: 'now', date: '', sessions: null }
   // Set while events are being written, so a double tap can't create twice.
   let creatingEvent = false
   const blankSession = () => ({ session: '', start: '', end: '' })
 
   async function renderActiveEvent() {
     const el = screen.querySelector('#sec-active-event')
+    const newest = takeTurn('active')
     const [open, currentId] = await Promise.all([listOpenEvents(), getActiveEventId()])
     const current = currentId ? await getEventById(currentId) : null
+    if (!newest()) return
 
     el.innerHTML = `
       <div class="adv-admin-active-row">
@@ -338,14 +483,14 @@ export function createAdvancedAdminScreen() {
           <button type="button" class="adv-admin-split-link" data-act="split">+ Split into sessions</button>
         </div>
         <label class="adv-admin-radio">
-          <input type="radio" name="when" value="now" checked />
+          <input type="radio" name="when" value="now" ${creator.when === 'now' ? 'checked' : ''} />
           <span>Start now</span>
         </label>
         <label class="adv-admin-radio">
-          <input type="radio" name="when" value="scheduled" />
+          <input type="radio" name="when" value="scheduled" ${creator.when === 'scheduled' ? 'checked' : ''} />
           <span>Schedule for</span>
         </label>
-        <input class="adv-admin-input adv-admin-datetime" type="datetime-local" id="new-event-when" />
+        <input class="adv-admin-input adv-admin-datetime" type="datetime-local" id="new-event-when" value="${creator.date}" />
         <button class="adv-admin-btn-create" id="start-event-btn">Create event</button>
       </div>
       <p class="adv-admin-create-error" role="alert"></p>
@@ -405,7 +550,13 @@ export function createAdvancedAdminScreen() {
     // will actually happen (the submit handler treats a filled date as
     // scheduled regardless, but keeping the radio in sync avoids confusion).
     el.querySelector('#new-event-when').addEventListener('input', (e) => {
-      if (e.target.value) el.querySelector('input[name="when"][value="scheduled"]').checked = true
+      creator.date = e.target.value
+      if (!e.target.value) return
+      creator.when = 'scheduled'
+      el.querySelector('input[name="when"][value="scheduled"]').checked = true
+    })
+    el.querySelectorAll('input[name="when"]').forEach(radio => {
+      radio.addEventListener('change', () => { creator.when = radio.value })
     })
 
     onTap(el.querySelector('#start-event-btn'), async () => {
@@ -452,6 +603,8 @@ export function createAdvancedAdminScreen() {
         clearPlayMode()
       }
       creator.name = ''
+      creator.when = 'now'
+      creator.date = ''
       await renderActiveEvent()
       await renderEvents()
       flashMessage(scheduledStart ? `Event scheduled for ${formatDate(scheduledStart)}` : 'Event started')
@@ -594,12 +747,15 @@ export function createAdvancedAdminScreen() {
     const activeId = getActiveEventId()
     if (activeId !== rosterEventId) ticked.roster.clear()
     rosterEventId = activeId
+    const newest = takeTurn('roster')
     if (!activeId) {
       badge.textContent = ''
       el.innerHTML = `<div class="adv-admin-empty">Set an active event above to manage its roster.</div>`
       return
     }
     const roster = await getEventRoster(activeId)
+    if (!newest()) return
+    const restorePlace = keepPlace(el)
     const pendingCount = roster.filter(r => r.rosterStatus === 'pending').length
     badge.textContent = pendingCount ? String(pendingCount) : ''
     if (roster.length === 0) {
@@ -657,19 +813,26 @@ export function createAdvancedAdminScreen() {
         await approveTeam(id)
         await renderRoster(); await renderPending(); await renderTeams()
       })
-      // `click`, not `pointerdown` — mobile browsers suppress confirm/prompt
-      // when called from pointerdown (treated like a blocked popup).
+      // `click`, not onTap: see confirm-dialog.js.
       row.querySelector('[data-act="remove"]')?.addEventListener('click', async () => {
-        if (!window.confirm('Remove this team from the event roster? Their event scores will no longer count.')) return
+        if (!(await confirmDialog({
+          title: `Remove ${roster.find(r => r.teamId === id)?.label} from this event?`,
+          body: 'It is no longer approved for this event, and its event scores no longer count.',
+          confirmLabel: 'Remove',
+        }))) return
         await removeTeamFromEventRoster(activeId, id)
         await renderRoster(); await renderTeams()
       })
     })
+    restorePlace()
   }
 
   async function renderPending() {
     const el = screen.querySelector('#sec-pending')
+    const newest = takeTurn('pending')
     const [teams, schools] = await Promise.all([listPendingTeams(), listAllSchools()])
+    if (!newest()) return
+    const restorePlace = keepPlace(el)
     const badge = screen.querySelector('#pending-count')
     badge.textContent = teams.length ? String(teams.length) : ''
     if (teams.length === 0) {
@@ -684,7 +847,7 @@ export function createAdvancedAdminScreen() {
           return `
           <li class="adv-admin-row" data-id="${t.id}">
             ${tickHtml(t.id, t.name)}
-            <span class="adv-admin-row-color" style="background: linear-gradient(135deg, ${c.color1}, ${c.color2})"></span>
+            <span class="adv-admin-row-color" style="${teamDotStyle(c.color1, c.color2)}"></span>
             <span class="adv-admin-row-name">${escapeHtml(t.name)}</span>
             <span class="adv-admin-row-meta">created ${formatDate(t.createdAt)}</span>
             ${schoolSelectHtml(t, schools)}
@@ -711,7 +874,7 @@ export function createAdvancedAdminScreen() {
         await renderPending(); await renderTeams(); await renderRoster(); await renderScores()
       })
       row.querySelector('[data-act="remove"]').addEventListener('click', async () => {
-        if (!window.confirm('Remove this team AND all its score entries? This cannot be undone.')) return
+        if (!(await confirmDeleteTeam(teams.find(t => t.id === id), 'Remove'))) return
         await deleteTeam(id)
         await renderPending(); await renderTeams(); await renderRoster(); await renderScores()
       })
@@ -729,11 +892,23 @@ export function createAdvancedAdminScreen() {
         })
       })
     })
+    restorePlace()
+  }
+
+  function confirmDeleteTeam(team, verb) {
+    return confirmDialog({
+      title: `${verb} ${team?.name || 'this team'}?`,
+      body: 'All of its score entries are deleted too. This cannot be undone.',
+      confirmLabel: verb,
+    })
   }
 
   async function renderTeams() {
     const el = screen.querySelector('#sec-teams')
+    const newest = takeTurn('teams')
     const [teams, events, schools] = await Promise.all([listAllTeams(), listEvents(), listAllSchools()])
+    if (!newest()) return
+    const restorePlace = keepPlace(el)
     const schoolName = new Map(schools.map(sc => [sc.id, sc.name]))
     if (teams.length === 0) {
       el.innerHTML = `<div class="adv-admin-empty">No teams yet.</div>`
@@ -788,6 +963,7 @@ export function createAdvancedAdminScreen() {
       deletesTeams,
     ])
     search.addEventListener('input', () => { paintRows(); paintBulk() })
+    restorePlace()
 
     function bindTeamRows() {
       list.querySelectorAll('.adv-admin-row').forEach(row => {
@@ -804,7 +980,7 @@ export function createAdvancedAdminScreen() {
           }
         })
         row.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
-          if (!window.confirm('Delete this team AND all its score entries? This cannot be undone.')) return
+          if (!(await confirmDeleteTeam(teams.find(t => t.id === id), 'Delete'))) return
           await deleteTeam(id)
           await renderTeams(); await renderPending(); await renderRoster(); await renderScores()
         })
@@ -824,7 +1000,7 @@ export function createAdvancedAdminScreen() {
     return `
       <li class="adv-admin-row" data-id="${t.id}">
         ${tickHtml(t.id, t.name)}
-        <span class="adv-admin-row-color" style="background: linear-gradient(135deg, ${c.color1}, ${c.color2})"></span>
+        <span class="adv-admin-row-color" style="${teamDotStyle(c.color1, c.color2)}"></span>
         <span class="adv-admin-row-name">${escapeHtml(t.name)}</span>
         ${scopePill(t.status, 'all-time')}
         ${eventPills}
@@ -876,7 +1052,10 @@ export function createAdvancedAdminScreen() {
 
   async function renderSchools() {
     const el = screen.querySelector('#sec-schools')
+    const newest = takeTurn('schools')
     const [schools, teams] = await Promise.all([listAllSchools(), listAllTeams()])
+    if (!newest()) return
+    const restorePlace = keepPlace(el)
     const badge = screen.querySelector('#schools-pending-count')
     const pendingCount = schools.filter(sc => sc.status === 'pending').length
     badge.textContent = pendingCount ? String(pendingCount) : ''
@@ -895,7 +1074,7 @@ export function createAdvancedAdminScreen() {
       return `
         <li class="adv-admin-row" data-id="${sc.id}">
           ${tickHtml(sc.id, sc.name)}
-          <span class="adv-admin-row-color" style="background: linear-gradient(135deg, ${c.color1}, ${c.color2})"></span>
+          <span class="adv-admin-row-color" style="${teamDotStyle(c.color1, c.color2)}"></span>
           <span class="adv-admin-row-name">${escapeHtml(sc.name)}</span>
           <span class="adv-admin-row-status adv-admin-status-${sc.status}">${sc.status}</span>
           <span class="adv-admin-row-meta">${n} ${n === 1 ? 'team' : 'teams'}</span>
@@ -915,7 +1094,7 @@ export function createAdvancedAdminScreen() {
     }
     el.innerHTML = `
       <div class="adv-admin-event-creator-row">
-        <input class="adv-admin-input" id="new-school-name" placeholder="New school name" maxlength="40" spellcheck="false" autocomplete="off" />
+        <input class="adv-admin-input" id="new-school-name" placeholder="New school name" maxlength="40" spellcheck="false" autocomplete="off" value="${escapeHtml(newSchoolText)}" />
         <button class="adv-admin-btn-create" id="add-school-btn">Add school</button>
       </div>
       <p class="adv-admin-hint">
@@ -929,6 +1108,7 @@ export function createAdvancedAdminScreen() {
     `
 
     const nameInput = el.querySelector('#new-school-name')
+    nameInput.addEventListener('input', () => { newSchoolText = nameInput.value })
     const addSchool = async () => {
       const name = nameInput.value.trim()
       if (!name) {
@@ -937,6 +1117,7 @@ export function createAdvancedAdminScreen() {
       }
       try {
         await createApprovedSchool(name)
+        newSchoolText = ''
         flashMessage(`Added ${name}`)
       } catch (err) {
         console.error('add school failed', err)
@@ -979,6 +1160,7 @@ export function createAdvancedAdminScreen() {
       },
     ])
     search.addEventListener('input', () => { paintRows(); paintBulk() })
+    restorePlace()
 
     function bindSchoolRows() {
       const refresh = async () => {
@@ -1008,15 +1190,25 @@ export function createAdvancedAdminScreen() {
           const toId = e.target.value
           if (!toId) return
           const target = schools.find(sc => sc.id === toId)
-          if (!window.confirm(`Merge ${school.name} into ${target ? target.name : 'that school'}? Its teams move over and ${school.name} is removed.`)) {
+          const targetName = target ? target.name : 'that school'
+          if (!(await confirmDialog({
+            title: `Merge ${school.name} into ${targetName}?`,
+            body: `Its teams move to ${targetName}, and ${school.name} is removed.`,
+            confirmLabel: 'Merge',
+          }))) {
             e.target.value = ''
+            e.target.blur() // a focused select holds off live redraws
             return
           }
           await mergeSchools(id, toId)
           await refresh()
         })
         row.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
-          if (!window.confirm(`Delete ${school.name}? Its teams and scores stay, with no school.`)) return
+          if (!(await confirmDialog({
+            title: `Delete ${school.name}?`,
+            body: 'Its teams and scores stay, with no school.',
+            confirmLabel: 'Delete',
+          }))) return
           await deleteSchool(id)
           await refresh()
         })
@@ -1026,7 +1218,10 @@ export function createAdvancedAdminScreen() {
 
   async function renderEvents() {
     const el = screen.querySelector('#sec-events')
+    const newest = takeTurn('events')
     const events = await listEvents()
+    if (!newest()) return
+    const restorePlace = keepPlace(el)
     if (events.length === 0) {
       el.innerHTML = `<div class="adv-admin-empty">No events yet.</div>`
       return
@@ -1129,11 +1324,17 @@ export function createAdvancedAdminScreen() {
         flashMessage('End time updated')
       })
       row.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
-        if (!window.confirm('Delete this event AND all its tagged scores? This cannot be undone.')) return
+        const ev = events.find(x => x.id === id)
+        if (!(await confirmDialog({
+          title: `Delete ${ev ? eventLabel(ev) : 'this event'}?`,
+          body: 'Every score from this event is deleted too. This cannot be undone.',
+          confirmLabel: 'Delete',
+        }))) return
         await deleteEvent(id)
         await renderEvents(); await renderActiveEvent(); await renderScores(); await renderRoster()
       })
     })
+    restorePlace()
   }
 
   /** When an event opens (or opened): its scheduled start, else when it started. */
@@ -1216,31 +1417,34 @@ export function createAdvancedAdminScreen() {
     // A new team starts with its school's colors until someone picks their own.
     const schoolPicker = createSchoolPicker({
       inputClass: 'adv-admin-input',
+      approveNew: true,
       onChange: ({ colors }) => { if (!colorsPicked) mountColorPicker(colors) },
     })
     overlay.querySelector('[data-host="school"]').appendChild(schoolPicker.el)
 
     // Teams approved statewide or for any event, so a returning team gets
     // picked (with its school link, approved or not) instead of created again.
-    let knownTeams = []
+    let knownTeams = null // null until the first load
     function loadKnownTeams() {
       return Promise.all([listAllTeams(), listEvents(), listAllSchools()]).then(([teams, events, schools]) => {
         const approved = new Map(schools.filter(sc => sc.status === 'approved').map(sc => [sc.id, sc]))
         knownTeams = selectableTeams(teams, events)
           .map(t => ({ team: t, school: approved.get(t.schoolId) || null, label: teamLabel(t, approved) }))
           .sort((a, b) => a.label.localeCompare(b.label))
-      }).catch(err => console.error('team list failed', err))
+      }).catch(err => {
+        console.error('team list failed', err)
+        if (!knownTeams) knownTeams = []
+      }).then(() => teamCombo.refresh()) // the list may already be open
     }
-    loadKnownTeams()
 
     const teamCombo = attachCombobox(nameInput, {
-      getOptions: () => knownTeams.map(k => ({
+      getOptions: () => (knownTeams || []).map(k => ({
         value: k.team.id,
         label: k.team.name,
         sublabel: k.school ? k.school.name : '',
         known: k,
       })),
-      emptyText: 'No approved teams yet. Type a new name.',
+      emptyText: () => knownTeams ? 'No approved teams yet. Type a new name.' : 'Loading teams…',
       onSelect: (option) => {
         nameInput.value = option.label
         const { team, school } = option.known
@@ -1254,6 +1458,7 @@ export function createAdvancedAdminScreen() {
         mountColorPicker(getTeamColors(team))
       },
     })
+    loadKnownTeams()
 
     let suggestTimer = 0
     nameInput.addEventListener('input', () => {
@@ -1293,8 +1498,26 @@ export function createAdvancedAdminScreen() {
       feedback.className = `adv-roster-modal-feedback${kind ? ` adv-roster-modal-feedback-${kind}` : ''}`
     }
 
+    // Changes from other devices. A row in use is redrawn once it's let go.
+    let listTurn = 0
+    let listStale = false
+    let listPressed = false
+    let listTimer = 0
+    function listInUse() {
+      const a = document.activeElement
+      return listPressed || !!(a && a.matches('select') && listEl.contains(a))
+    }
     async function paintList() {
-      const roster = await getEventRoster(eventId)
+      const turn = ++listTurn
+      const live = listStale
+      listStale = false
+      const [roster, schools] = await Promise.all([getEventRoster(eventId), listAllSchools()])
+      if (turn !== listTurn) return
+      if (live && listInUse()) {
+        listStale = true
+        return
+      }
+      const restorePlace = keepPlace(listEl)
       if (roster.length === 0) {
         listEl.innerHTML = `<div class="adv-admin-empty">No teams yet. Add schools above to build the roster ahead of time.</div>`
         return
@@ -1303,10 +1526,11 @@ export function createAdvancedAdminScreen() {
         <ul class="adv-admin-list">
           ${roster.map(r => `
             <li class="adv-admin-row" data-id="${r.teamId}">
-              <span class="adv-admin-row-color" style="background: linear-gradient(135deg, ${r.color1}, ${r.color2})"></span>
-              <span class="adv-admin-row-name">${rosterNameHtml(r)}${offRosterPill(r)}</span>
+              <span class="adv-admin-row-color" style="${teamDotStyle(r.color1, r.color2)}"></span>
+              <span class="adv-admin-row-name">${escapeHtml(r.teamName)}${r.pendingSchoolName ? ` ${PENDING_SCHOOL_PILL}` : ''}${offRosterPill(r)}</span>
               ${rosterStatusPill(r.rosterStatus, 'Event')}
               ${rosterStatusPill(r.teamStatus, 'All-Time')}
+              ${schoolSelectHtml({ name: r.teamName, schoolId: r.schoolId }, schools)}
               <span class="adv-admin-row-actions">
                 ${r.rosterStatus !== 'approved'
                   ? `<button class="adv-admin-btn adv-admin-btn-good" data-act="approve-event">Approve for event</button>`
@@ -1342,13 +1566,52 @@ export function createAdvancedAdminScreen() {
           })
         })
         rowEl.querySelector('[data-act="remove"]')?.addEventListener('click', async () => {
-          if (!window.confirm('Remove this team from the event roster?')) return
+          if (!(await confirmDialog({
+            title: `Remove ${rEntry.label} from this event?`,
+            body: 'It is no longer approved for this event, and its event scores no longer count.',
+            confirmLabel: 'Remove',
+          }))) return
           await removeTeamFromEventRoster(eventId, teamId)
           touchedTeams = true
           await paintList()
         })
+        rowEl.querySelector('[data-act="school"]').addEventListener('change', async (e) => {
+          try {
+            await setTeamSchool(teamId, e.target.value || null)
+            touchedTeams = true
+            setFeedback(`Updated the school for ${rEntry.teamName}.`, 'ok')
+          } catch (err) {
+            console.error('set team school failed', err)
+            setFeedback('Could not update the school. Try again.', 'error')
+          }
+          e.target.blur() // a focused select holds off live redraws
+          loadKnownTeams()
+          await paintList()
+        })
       })
+      restorePlace()
     }
+
+    function paintIfFree() {
+      if (listStale && !listInUse()) paintList()
+    }
+    const stopModalWatch = watchWhileShown(overlay, ['teams', 'schools', 'events'], (changed) => {
+      if (changed.has('schools')) schoolPicker.refresh()
+      loadKnownTeams()
+      listStale = true
+      paintIfFree()
+    })
+    listEl.addEventListener('pointerdown', () => {
+      clearTimeout(listTimer)
+      listPressed = true
+    })
+    const releaseList = () => {
+      clearTimeout(listTimer)
+      listTimer = setTimeout(() => { listPressed = false; paintIfFree() }, 300)
+    }
+    overlay.addEventListener('pointerup', releaseList)
+    overlay.addEventListener('pointercancel', releaseList)
+    listEl.addEventListener('focusout', () => setTimeout(paintIfFree))
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault()
@@ -1387,6 +1650,7 @@ export function createAdvancedAdminScreen() {
 
     function close() {
       document.removeEventListener('keydown', onKey)
+      stopModalWatch()
       overlay.remove()
       // A pre-created team is also a new statewide-pending team, so refresh the
       // sections that reflect that. The active-event roster may overlap if the
@@ -1410,7 +1674,10 @@ export function createAdvancedAdminScreen() {
 
   async function renderScores() {
     const el = screen.querySelector('#sec-scores')
+    const newest = takeTurn('scores')
     const [scores, teams, events, schools] = await Promise.all([listRecentScores(50), listAllTeams(), listEvents(), listAllSchools()])
+    if (!newest()) return
+    const restorePlace = keepPlace(el)
     const schoolNames = new Map(schools.map(sc => [sc.id, sc.name]))
     const teamMap = new Map(teams.map(t => [t.id, t]))
     const eventMap = new Map(events.map(e => [e.id, e]))
@@ -1463,11 +1730,17 @@ export function createAdvancedAdminScreen() {
     el.querySelectorAll('.adv-admin-row').forEach(row => {
       const id = row.dataset.id
       row.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
-        if (!window.confirm('Delete this score entry?')) return
+        const s = scores.find(x => x.id === id)
+        if (!(await confirmDialog({
+          title: 'Delete this score?',
+          body: `${teamNameOf(s)} · ${s.playerName}: ${s.points} pts`,
+          confirmLabel: 'Delete',
+        }))) return
         await deleteScore(id)
         await renderScores()
       })
     })
+    restorePlace()
   }
 
   function flashMessage(text) {
@@ -1560,6 +1833,7 @@ export function createAdvancedAdminScreen() {
     renderEvents()
     renderScores()
     renderOffline()
+    watchForChanges()
   }
 
   // ─── Auth gate ───
@@ -1606,6 +1880,7 @@ export function createAdvancedAdminScreen() {
         signOutBtn = null
       }
       rendered = false
+      if (stopWatching) stopWatching()
       gate.show()
     }
   }
@@ -1810,18 +2085,20 @@ function openRenamePrompt(kind, current) {
   })
 }
 
+const PENDING_SCHOOL_PILL = '<span class="adv-school-pending-pill" title="School awaiting approval">pending school</span>'
+
 // Roster row name: "Team · School", with a pending pill after a school that
 // is still awaiting approval.
 function rosterNameHtml(r) {
   if (!r.pendingSchoolName) return escapeHtml(r.label)
-  return `${escapeHtml(r.teamName)} ${'·'} ${escapeHtml(r.pendingSchoolName)} <span class="adv-school-pending-pill" title="School awaiting approval">pending</span>`
+  return `${escapeHtml(r.teamName)} ${'·'} ${escapeHtml(r.pendingSchoolName)} ${PENDING_SCHOOL_PILL}`
 }
 
 // An approved team someone took off the roster screen. It stays approved until
 // it is removed here.
 function offRosterPill(r) {
   return r.removed
-    ? ' <span class="adv-school-pending-pill" title="Taken off the roster on a device. Still approved for the event.">off roster</span>'
+    ? ' <span class="adv-school-pending-pill adv-off-roster-pill" title="Taken off the roster on a device. Still approved for the event.">off roster</span>'
     : ''
 }
 

@@ -140,6 +140,7 @@ function createGameplayScreen(players, mode) {
     questionStart: 0,
     answering: false,
     missedQuestions: [],
+    answeredQuestions: new Set(), // a replayed round's questions score only once
     // Endless mode
     endlessPool: [],
     endlessIdx: 0,
@@ -249,7 +250,7 @@ function createGameplayScreen(players, mode) {
 
   addGradientBackground(el, 'trivia-blitz')
   const tbTopbar = el.querySelector('.adv-sw-topbar')
-  tbTopbar.appendChild(createHelpButton('Trivia Blitz', RULES))
+  el.querySelector('.adv-sw-topbar .adv-sw-game-title').after(createHelpButton('Trivia Blitz', RULES))
   tbTopbar.appendChild(createLeaderboardButton())
   tbTopbar.appendChild(createThemeToggle())
 
@@ -382,7 +383,7 @@ function createGameplayScreen(players, mode) {
     questionText.textContent = q.text
 
     if (state.mode === 'topic') {
-      counterText.textContent = `Topic ${state.currentRound + 1}: ${ROUNDS[state.currentRound].title} — Q${state.questionIdx + 1}/${state.roundQuestions.length}`
+      counterText.textContent = `Topic ${state.currentRound + 1}: ${ROUNDS[state.currentRound].title} — Q${state.questionIdx + 1}/${state.roundQuestions.length}${state.answeredQuestions.has(q) ? ' (already answered, no points)' : ''}`
     } else {
       counterText.textContent = `Question ${state.endlessAnswered + 1}`
     }
@@ -411,6 +412,8 @@ function createGameplayScreen(players, mode) {
     const correctBtn = parseInt(choicesContainer.dataset.correctBtn)
     const isCorrect = btnIdx === correctBtn
     const elapsed = (Date.now() - state.questionStart) / 1000
+    const isReplay = state.answeredQuestions.has(getCurrentQuestion())
+    state.answeredQuestions.add(getCurrentQuestion())
 
     const buttons = choicesContainer.querySelectorAll('.adv-sw-choice')
     buttons.forEach(btn => btn.style.pointerEvents = 'none')
@@ -420,12 +423,14 @@ function createGameplayScreen(players, mode) {
       let points = POINTS_BASE
       if (elapsed <= 5) points += POINTS_FAST
       else if (elapsed <= 10) points += POINTS_QUICK
-      addScore(points)
+      if (!isReplay) addScore(points)
     } else {
       buttons[btnIdx].classList.add('adv-sw-wrong')
       buttons[correctBtn].classList.add('adv-sw-correct')
-      addScore(POINTS_WRONG)
-      flashMessage(`${POINTS_WRONG} pts`, '#ff6193', 1500, '27%') // above the question
+      if (!isReplay) {
+        addScore(POINTS_WRONG)
+        flashMessage(`${POINTS_WRONG} pts`, '#ff6193', 1500, '27%') // above the question
+      }
       const q = getCurrentQuestion()
       if (q) {
         state.missedQuestions.push({

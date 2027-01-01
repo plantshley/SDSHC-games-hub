@@ -68,3 +68,4 @@ export const listRecentScores = impl.listRecentScores
 export const deleteScore = impl.deleteScore
 export const getLeaderboard = impl.getLeaderboard
 export const watchLeaderboard = impl.watchLeaderboard
+export const watchChanges = impl.watchChanges

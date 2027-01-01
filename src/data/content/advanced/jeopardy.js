@@ -87,7 +87,7 @@ export const RULES = [
   'Select a tile from the board to reveal a question.',
   'Higher point values mean harder questions.',
   'Answer correctly to earn the points; wrong answers earn nothing.',
-  'Several fast, wrong answers close together count as guessing. After one warning, your score won\'t be saved.',
+  'Several fast, wrong answers close together count as guessing. After one warning, your score drops to 0 for the rest of the game.',
   'Daily Doubles let you wager up to your current score (or 500 minimum).',
   'In multiplayer, turns rotate after each question.',
   'The game ends when all tiles are cleared.',

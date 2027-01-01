@@ -33,7 +33,7 @@ const EDGE = 8             // px kept clear of the viewport edges
  * @param {{ value: any, label: string, sublabel?: string }} [opts.pinned] - always first, never filtered
  * @param {(query: string, options: object[]) => ({ label: string }|null)} [opts.getAction] - bottom row
  * @param {(query: string) => void} [opts.onAction]
- * @param {string} [opts.emptyText] - shown when there is nothing to list
+ * @param {string|(() => string)} [opts.emptyText] - shown when there is nothing to list
  * @param {(options: object[], query: string) => object[]} [opts.order] - reorder after filtering
  * @returns {{ open: () => void, close: () => void, isOpen: () => boolean, refresh: () => void }}
  */
@@ -83,7 +83,8 @@ export function attachCombobox(input, opts) {
     for (const o of options) out.push({ kind: 'option', option: o })
     const action = opts.getAction ? opts.getAction(filterText.trim(), options) : null
     if (action) out.push({ kind: 'action', option: action })
-    if (out.length === 0 && opts.emptyText) out.push({ kind: 'empty', option: { label: opts.emptyText } })
+    const emptyText = typeof opts.emptyText === 'function' ? opts.emptyText() : opts.emptyText
+    if (out.length === 0 && emptyText) out.push({ kind: 'empty', option: { label: emptyText } })
     return out
   }
 

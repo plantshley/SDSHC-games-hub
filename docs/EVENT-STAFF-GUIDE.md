@@ -359,7 +359,7 @@ Scores save silently, and students see nothing on success. If a save genuinely f
 
 **Scores from a pending team are recorded correctly.** They just don't show publicly until the team is approved. Nothing is lost if you forget — approve afterward and the points appear.
 
-**Random guessing can cost points.** In Trivia Blitz and Spin the Wheel, a wrong answer takes points away. In Field Guide and Soil Jeopardy, a player who gives several fast, wrong answers sees **"Are You Guessing?"** If it keeps up, that player's score for the game isn't saved. Other players in the game aren't affected, and starting a new game clears it.
+**Random guessing can cost points.** In Trivia Blitz and Spin the Wheel, a wrong answer takes points away. In Field Guide and Soil Jeopardy, a player who gives several fast, wrong answers sees **"Are You Guessing?"** If it keeps up, that player's score drops to 0 and stays there for the rest of the game. Other players in the game aren't affected, and starting a new game clears it.
 
 ### The leaderboard (trophy icon 🏆)
 
@@ -391,7 +391,9 @@ If teams are created via the team roster screen, they are created as **pending**
 | **You** | Admin → Events → Manage Teams | Teams approved all-time or for any event | Create, set school, approve, recolor, remove |
 | **You** | Admin → All teams | — | Approve all-time, set school, recolor, rename, delete |
 
-**To change many at once,** check the boxes next to the rows (or **Select all**), then tap the button above the list. This works for the active event roster, pending team names, all teams, schools, and recent scores.
+**To change many at once,** check the boxes next to the rows (or **Select all**), then tap the button above the list. This works for the active event roster, pending team names, all teams, schools, and recent scores. On a computer, **Ctrl-click** a row to check it, or **Shift-click** to check every row in between.
+
+**No refreshing needed.** While a device is online, the Admin page, the roster screen, and the game intros update by themselves when something changes on another device.
 
 ### The two approvals
 
@@ -426,7 +428,7 @@ Every team can belong to a **school**. The leaderboard's **Schools** view adds u
 
 ### Adding schools
 
-Go to **Admin → Schools**, type the name, and tap **"Add school"**. It's approved right away.
+Go to **Admin → Schools**, type the name, and tap **"Add school"**. It's approved right away. So is a school you add from **Manage Teams**.
 
 Students can also add a school from the roster screen. Those arrive as **pending**, and stay off the leaderboards and the [School play](#school-play-no-event-open) list until you tap **Approve**.
 
@@ -441,7 +443,7 @@ Students can also add a school from the roster screen. Those arrive as **pending
 ### Setting a team's school
 
 - **Students** pick it on the roster screen when they add the team.
-- **Manage Teams** has a School field next to the team name.
+- **Manage Teams** has a School field for the team you're adding, and a school dropdown on every team in the list.
 - **Admin → All teams** and **Pending team names** have a school dropdown on every team. Points already earned move with the team. The team takes the school's colors, unless someone already picked its colors by hand.
 
 ### What counts toward a school
