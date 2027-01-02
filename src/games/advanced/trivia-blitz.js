@@ -290,18 +290,9 @@ function createGameplayScreen(players, mode) {
     timerText.textContent = `${seconds}s`
     timerFill.style.width = `${pct}%`
 
-    // Color: semi-transparent player color in multiplayer, time-based in solo
+    // Color: the player's at 70% opacity in multiplayer, time-based (the classes below) in solo
     if (isMultiplayer) {
-      const pColor = playerFillColor(state.players[state.currentPlayer])
-      // Convert hex to rgba with 0.3 opacity
-      const r = parseInt(pColor.slice(1, 3), 16)
-      const g = parseInt(pColor.slice(3, 5), 16)
-      const b = parseInt(pColor.slice(5, 7), 16)
-      timerFill.style.background = remaining > 10 ? `rgba(${r},${g},${b},0.3)` : 'rgba(255,97,147,0.6)'
-    } else {
-      if (remaining > 30) timerFill.style.background = '#38cebc'
-      else if (remaining > 10) timerFill.style.background = '#b8e84a'
-      else timerFill.style.background = '#ff6193'
+      timerFill.style.background = remaining > 10 ? `${playerFillColor(state.players[state.currentPlayer])}b3` : 'rgba(255, 97, 147, 0.7)'
     }
 
     timerBar.classList.remove('adv-tb-timer-green', 'adv-tb-timer-yellow', 'adv-tb-timer-red')
@@ -811,7 +802,7 @@ function createGameplayScreen(players, mode) {
     popup.innerHTML = `
       <div class="adv-sw-completion-content">
         <h2 class="adv-sw-completion-heading">Leave Game?</h2>
-        <p class="adv-sw-completion-detail">Your progress will be lost.</p>
+        <p class="adv-sw-completion-detail">Your progress will be lost. Use Quit to leave and keep your scores.</p>
         <div class="adv-sw-completion-btns">
           <button class="adv-sw-comp-btn adv-sw-comp-primary" id="adv-confirm-stay">Keep Playing</button>
           <button class="adv-sw-comp-btn" id="adv-confirm-leave">Leave</button>

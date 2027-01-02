@@ -1662,15 +1662,15 @@
 }
 
 .adv-tb-timer-green .adv-tb-timer-fill {
-  background: rgba(56, 206, 188, 0.25);
+  background: rgba(56, 206, 188, 0.7);
 }
 
 .adv-tb-timer-yellow .adv-tb-timer-fill {
-  background: rgba(184, 232, 74, 0.3);
+  background: rgba(184, 232, 74, 0.7);
 }
 
 .adv-tb-timer-red .adv-tb-timer-fill {
-  background: rgba(255, 97, 147, 0.3);
+  background: rgba(255, 97, 147, 0.7);
 }
 
 .adv-tb-timer-text {
@@ -2492,9 +2492,10 @@
   opacity: 0.8;
 }
 
-/* Photo container — fixed width, fills height of top-row */
+/* Photo container — fills height of top-row. 63% is 750px at the design size;
+   on narrower screens it leaves the clues their share of the row. */
 .adv-fg-photo-container {
-  width: 750px;
+  width: min(750px, 63%);
   margin-right: 10px;
   margin-bottom: 10px;
   flex-shrink: 0;
@@ -3202,7 +3203,7 @@
 .score-save-pill[data-theme="light"].queued { border-color: #7f9c1c; color: #45560f; }
 .score-save-pill[data-theme="light"].error  { border-color: #d63a72; color: #8a1840; }
 
-/* ─── Farm World launcher (game-select header) ───
+/* ─── Farm World launcher (game-select, bottom right corner) ───
    Circular button reusing .adv-lb-btn; the 𖧧 glyph (U+169E7, Bamum
    Supplement) isn't in Noto Sans Symbols 2, so fall through to system fonts
    that cover it. */
@@ -3212,19 +3213,13 @@
   color: var(--adv-accent-secondary);
 }
 
-/* Desktop / tablet: drop the Farm World button out of the header row and park
-   it directly under the theme toggle (the right-most item). Phones (including
-   short landscape phones) keep it inline in the row. Intentionally applies to
-   the kiosk too. */
-@media (min-width: 600px) and (min-height: 501px) {
-  .adv-game-select .adv-header-right {
-    position: relative;
-  }
-  .adv-game-select .adv-fw-hub-btn {
-    position: absolute;
-    top: calc(100% + 10px);
-    right: 0;
-  }
+/* !important: the "screen content above the gradient bg" rule near the top of
+   this file sets position: relative on every child of a screen. The right inset
+   matches the theme toggle's at each width. */
+.adv-game-select .adv-fw-hub-btn {
+  position: absolute !important;
+  right: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ================================================================
@@ -3377,12 +3372,21 @@
     align-content: flex-start;
   }
   /* Once the grid's right edge reaches the viewport edge (below ~1080px), the
-     Farm World button hanging under the theme toggle would sit over the
-     scrolling cards. Start the scroll container below it instead (button
-     bottom is ~100px with the 38px buttons at >= 900px, ~94px below that). */
-  @media (min-width: 600px) and (max-width: 1079px) and (min-height: 501px) {
+     Farm World button in the corner would sit over the scrolling cards. End
+     the grid above it. The margin also covers the grid's 50px top offset,
+     which moves it down without making it shorter. */
+  @media (max-width: 1079px) {
     .adv-game-select .adv-game-grid {
-      top: 104px;
+      margin-bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+    }
+    /* The title shares that strip, level with the button (same height and
+       bottom), and its left inset matches the Back button's. */
+    .adv-game-select .adv-title {
+      position: fixed;
+      left: 20px;
+      bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+      height: 38px;
+      line-height: 38px;
     }
   }
   .adv-game-select .adv-game-grid::after {
@@ -3568,10 +3572,9 @@
     flex-wrap: nowrap;
     flex: 1 1 auto;
     min-width: 0;
-    /* MUST stay shrinkable. The title ellipsizes to absorb the squeeze; if the
-       left cluster can't shrink it keeps full width and shoves the right cluster
-       (trophy + theme toggle) off the right edge on narrow portrait. The back
-       button and right cluster keep their own flex-shrink:0 below. */
+    /* Stays shrinkable so it can't shove the right cluster off the right edge
+       on narrow portrait. The back button and right cluster keep their own
+       flex-shrink: 0 below. */
     flex-shrink: 1;
   }
   .adv-back-btn {
@@ -3580,16 +3583,16 @@
     flex-shrink: 0;
     line-height: 1.2;
   }
-  /* Let the title shrink/ellipsize instead of shoving the right-cluster
-     buttons (leaderboard / manage roster / theme) off-screen on portrait. */
   .adv-game-select .adv-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    left: 16px;
+    height: 32px;
+    line-height: 32px;
   }
   .adv-game-select .adv-header-right {
     flex-shrink: 0;
+  }
+  .adv-game-select .adv-fw-hub-btn {
+    right: 16px;
   }
   .adv-game-grid {
     gap: 16px;
@@ -3618,6 +3621,14 @@
   }
   .adv-game-select .adv-header {
     padding: 8px 14px !important;
+  }
+  .adv-game-select .adv-fw-hub-btn {
+    right: 14px;
+  }
+  .adv-game-select .adv-title {
+    left: 14px;
+    height: 28px;
+    line-height: 28px;
   }
   .adv-game-grid {
     gap: 12px;
@@ -4132,7 +4143,8 @@
   }
 }
 
-/* Field Guide: photo + right panel stack on narrow widths. */
+/* Field Guide: photo + right panel stack on narrow widths. The clues take the
+   height they need and the photo fills the rest, shrinking as clues appear. */
 @media (max-width: 899px) {
   .adv-fg-main {
     padding: 10px 16px 16px;
@@ -4146,14 +4158,30 @@
   .adv-fg-photo-container {
     width: min(560px, 100%);
     max-width: 100%;
-    margin-right: 0;
+    margin: 0;
     align-self: center;
+    flex: 1 1 0;
+    min-height: 140px;
+  }
+  /* Show the whole photo however short it gets; it's what players identify. */
+  .adv-fg-photo {
+    object-fit: contain;
   }
   .adv-fg-right-panel {
     width: 100%;
+    flex: 0 1 auto;
+    min-height: 0;
+    margin-bottom: 0;
+  }
+  .adv-fg-clue-area {
+    flex: 0 1 auto;
   }
   .adv-fg-clue-text {
     font-size: 0.95rem;
+    margin-bottom: 12px;
+  }
+  .adv-fg-clue-hidden {
+    margin: 0;
   }
 }
 
@@ -4186,7 +4214,11 @@
     margin: 0;
   }
   .adv-fg-clue-area {
+    flex: 1 1 auto;
     overflow-y: auto;
+  }
+  .adv-fg-photo {
+    object-fit: cover;
   }
   .adv-fg-clue-text {
     font-size: 0.78rem;

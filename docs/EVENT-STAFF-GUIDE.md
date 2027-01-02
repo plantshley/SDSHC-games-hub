@@ -570,7 +570,7 @@ Note that the website and installed application shortcut are usable on **any** d
 
 ## Farm World
 
-**Farm World** is a 3D farm that students explore at their own pace. It's for **one player**, with no teams and no leaderboard points. To open it, tap the 𖧧 button in the Advanced Mode game-select header, to the left of the trophy.
+**Farm World** is a 3D farm that students explore at their own pace. It's for **one player**, with no teams and no leaderboard points. To open it, tap the 𖧧 button in the bottom right corner of the Advanced Mode game-select screen.
 
 ### How it works
 

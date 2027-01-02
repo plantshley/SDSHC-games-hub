@@ -21,6 +21,8 @@
   --adv-glass-heavy: rgba(10, 10, 20, 0.85);
   --adv-sphere-opacity: 1;
   --adv-particle-color: white;
+  --adv-dot-ring-black: var(--adv-text-muted);
+  --adv-dot-ring-white: transparent;
 }
 
 /* Light theme */
@@ -43,4 +45,6 @@
   --adv-glass-heavy: rgba(255, 255, 255, 0.75);
   --adv-sphere-opacity: 0.7;
   --adv-particle-color: rgba(0, 80, 70, 0.6);
+  --adv-dot-ring-black: transparent;
+  --adv-dot-ring-white: var(--adv-text-muted);
 }

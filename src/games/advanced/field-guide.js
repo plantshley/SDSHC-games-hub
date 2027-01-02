@@ -523,6 +523,7 @@ function createGameplayScreen(players, selection) {
   const controlsEl = el.querySelector('#adv-fg-controls')
   const answersEl = el.querySelector('#adv-fg-answers')
   const significanceEl = el.querySelector('#adv-fg-significance')
+  const clueArea = el.querySelector('#adv-fg-clue-area')
   const mainEl = el.querySelector('#adv-fg-main')
 
   // ── Scores ──
@@ -835,6 +836,7 @@ function createGameplayScreen(players, selection) {
       c.textContent = item.clues[i]
       c.classList.toggle('adv-fg-clue-hidden', !past && i >= clues)
     })
+    clueArea.scrollTop = 0
 
     controlsEl.style.display = ''
     ptsEl.style.display = ''
@@ -869,11 +871,18 @@ function createGameplayScreen(players, selection) {
 
   // ── Reveal Clue ──
 
+  /** Show a clue or the significance line, and scroll to it if it doesn't fit. */
+  function showLine(line) {
+    line.classList.remove('adv-fg-clue-hidden')
+    // After its margin finishes growing (0.5s in advanced.css).
+    clueRevealTimers.push(setTimeout(() => clueArea.scrollTo({ top: clueArea.scrollHeight, behavior: 'smooth' }), 520))
+  }
+
   function revealClue() {
     if (state.phase !== 'viewing') return
     if (state.cluesRevealed >= 3) return
 
-    clueEls[state.cluesRevealed].classList.remove('adv-fg-clue-hidden')
+    showLine(clueEls[state.cluesRevealed])
     state.cluesRevealed++
     state.opened.get(items[state.round].id).clues = state.cluesRevealed
     paintClueControls()
@@ -940,13 +949,13 @@ function createGameplayScreen(players, selection) {
     // Track the timers so advancing early (showRound) can cancel them.
     const hiddenClues = clueEls.filter(c => c.classList.contains('adv-fg-clue-hidden'))
     hiddenClues.forEach((c, i) => {
-      clueRevealTimers.push(setTimeout(() => c.classList.remove('adv-fg-clue-hidden'), (i + 1) * 600))
+      clueRevealTimers.push(setTimeout(() => showLine(c), (i + 1) * 600))
     })
 
     // Show significance after all clues are revealed
     const sigDelay = (hiddenClues.length + 1) * 600
     significanceEl.textContent = `Significance: ${item.significance}`
-    clueRevealTimers.push(setTimeout(() => significanceEl.classList.remove('adv-fg-clue-hidden'), sigDelay))
+    clueRevealTimers.push(setTimeout(() => showLine(significanceEl), sigDelay))
 
     ptsEl.style.display = 'none'
     showNext(item)
@@ -1241,7 +1250,7 @@ function createGameplayScreen(players, selection) {
     popup.innerHTML = `
       <div class="adv-sw-completion-content">
         <h2 class="adv-sw-completion-heading">Leave Game?</h2>
-        <p class="adv-sw-completion-detail">Your progress will be lost.</p>
+        <p class="adv-sw-completion-detail">Your progress will be lost. Use Quit to leave and keep your scores.</p>
         <div class="adv-sw-completion-btns">
           <button class="adv-sw-comp-btn adv-sw-comp-primary" id="adv-confirm-stay">Keep Playing</button>
           <button class="adv-sw-comp-btn" id="adv-confirm-leave">Leave</button>

@@ -156,7 +156,7 @@ Four bundled fonts. Never use Google Fonts CDN.
 | Silkscreen | `--font-title` | Main titles, hub name (both modes) |
 | 04b03 | `--font-header` | Section headers, game titles (Kid Mode only) |
 | JetBrains Mono | `--font-body` | Body text, questions (both modes) |
-| Noto Sans Symbols 2 | (no var — used directly) | Unicode game icons in the advanced game registry |
+| Noto Sans Symbols 2 | (no var — used directly) | Unicode game icons in the advanced game registry. Both files have their descent cut to 340 so icons sit level with text; do the same to a replacement |
 
 ## Intro Screen
 
@@ -250,7 +250,7 @@ Light theme overrides under `[data-mode="advanced"][data-theme="light"]`.
 
 Four **NPCs** (procedural dolls) wander patrol routes across both islands — walk up and press E / tap Talk for short sourced tips. Dialogue is an in-scene speech bubble (no modal blur): the camera zooms to frame the pair, the NPC pauses and faces you, and only the line text floats/fades between lines. Their looks, dialogue lines, and route keys are plain data in [src/data/content/advanced/farm-world-npcs.js](src/data/content/advanced/farm-world-npcs.js); design a look in the in-game customizer and run `fwExportLook()` in the browser console to dump the doll-state JSON for pasting into an NPC's `look`.
 
-- **Not in the game grid** — registry entry has `hidden: true` (filtered out of `getAllAdvancedGames()`, still routable via `getAdvancedGameById`). Launched only from the circular 𖧧 button in the game-select header, left of the leaderboard trophy.
+- **Not in the game grid** — registry entry has `hidden: true` (filtered out of `getAllAdvancedGames()`, still routable via `getAdvancedGameById`). Launched only from the circular 𖧧 button in the bottom right corner of game select.
 - Single player, no leaderboard recording (its `par` is defensive only).
 - Controls: on-screen virtual joystick (kiosk) + WASD/arrows (laptops); E/Enter/Space or the Visit button to interact. Drag the scene to orbit the camera, wheel/two-finger-pinch to zoom, ⊙ topbar button resets the view. ✦ toggles between the two playable explorers — the "doll" ported from fairy-worlds (default; [procedural-character.js](src/games/advanced/farm-world/procedural-character.js)) and the farmer mascot. ☺ opens the player customizer, which follows the active character: farmer rows (body/hat/shoes/backpack swatches) or the doll's schema-driven rows (native color pickers, hair/shirt/bottom/wings variants, 14 accessories with per-accessory colors). The whole look (incl. active character + doll state) persists in sessionStorage `sdshc-fw-look`. The theme-toggle slot in the world topbar is a day/night switch for the 3D scene (default day) — the app theme toggle only appears on the Farm World intro.
 - Standard narrow gate at ≤ 599px; falls back to a friendly message if WebGL is unavailable.
@@ -369,7 +369,7 @@ Session creator rules: a blank (or past) Starts opens the session now; a blank E
 
 ### Leaderboard modal
 
-Tabs: active event (Session, labeled with its session name), its Day (labeled with the event name, only when the event has a session), All-Time. A **Teams / Schools** toggle sits in the header, left of the close button. It starts at the first tab's default (Teams for Session and Day, Schools for All-Time); until someone flips it, switching tabs moves it to that tab's default, and once flipped the choice carries across tabs. Closing the modal resets it.
+Tabs: active event (Session, labeled with its session name), its Day (labeled with the event name, only when the event has a session), All-Time. A **Teams / Schools** toggle sits in the header; the close button is on its own in the card's top right corner. It starts at the first tab's default (Teams for Session and Day, Schools for All-Time); until someone flips it, switching tabs moves it to that tab's default, and once flipped the choice carries across tabs. Closing the modal resets it.
 
 ### Scoring (Phase 2 — par-normalized)
 

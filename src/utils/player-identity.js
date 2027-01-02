@@ -84,14 +84,18 @@ export function assignPlayerColors(players) {
 
 /**
  * CSS for a team's dot, the same everywhere: a flat circle, half and half. Only
- * black and white get an outline, since they vanish in one theme or the other.
+ * black and white get an outline, each in the theme where it would vanish (the
+ * ring colors in theme.css are transparent in the other).
  */
 export function teamDotStyle(color1, color2) {
   const bg = color2 && color2 !== color1
     ? `linear-gradient(90deg, ${color1} 50%, ${color2} 50%)`
     : color1
-  const faint = [color1, color2].some(c => c && (luminance(c) < 0.03 || luminance(c) > 0.9))
-  return `background: ${bg};${faint ? ' box-shadow: 0 0 0 1px var(--adv-text-muted);' : ''}`
+  const colors = [color1, color2].filter(Boolean)
+  const rings = []
+  if (colors.some(isBlack)) rings.push('0 0 0 1px var(--adv-dot-ring-black)')
+  if (colors.some(isWhite)) rings.push('0 0 0 1px var(--adv-dot-ring-white)')
+  return `background: ${bg};${rings.length ? ` box-shadow: ${rings.join(', ')};` : ''}`
 }
 
 export function playerDotStyle(p) {
@@ -139,6 +143,10 @@ function luminance(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
+// The cutoffs keep the brightest yellow (0.90) from counting as white.
+const isBlack = (hex) => luminance(hex) < 0.03
+const isWhite = (hex) => luminance(hex) > 0.95
+
 /**
  * The player's color for bars and borders. A team can be black or white, which
  * vanishes against the dark or light theme, so this falls back to the team's
@@ -146,10 +154,6 @@ function luminance(hex) {
  */
 export function playerFillColor(p) {
   const light = document.getElementById('app')?.dataset.theme === 'light'
-  const surface = luminance(light ? '#ffffff' : '#1a1a2e')
-  const visible = (hex) => {
-    const l = luminance(hex)
-    return (Math.max(l, surface) + 0.05) / (Math.min(l, surface) + 0.05) >= 1.2
-  }
+  const visible = (hex) => (light ? !isWhite(hex) : !isBlack(hex))
   return [p.color, ...(p.teamColors || [])].find(visible) || '#787878'
 }

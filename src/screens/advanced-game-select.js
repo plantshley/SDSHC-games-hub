@@ -70,9 +70,8 @@ export function createAdvancedGameSelectScreen() {
   // Add gradient sphere background
   addGradientBackground(screen, 'game-select')
 
-  // Right cluster: (team mode) the manage-roster button to the LEFT of the
-  // leaderboard button, then Farm World, then leaderboard, then the theme
-  // toggle.
+  // Right cluster: (team or school play) the roster button, then leaderboard,
+  // then the theme toggle.
   const headerRight = document.createElement('div')
   headerRight.className = 'adv-header-right'
   if (playMode === 'team' || playMode === 'school') {
@@ -87,7 +86,7 @@ export function createAdvancedGameSelectScreen() {
     headerRight.appendChild(rosterBtn)
   }
   // Farm World launcher — the 3D explorer lives behind this button only (it
-  // has no card in the game grid).
+  // has no card in the game grid). It sits in the bottom right corner.
   const farmBtn = document.createElement('button')
   farmBtn.className = 'adv-lb-btn adv-fw-hub-btn'
   farmBtn.title = 'Farm World'
@@ -96,7 +95,7 @@ export function createAdvancedGameSelectScreen() {
     e.stopPropagation()
     navigate('game/adv-farm-world/0')
   })
-  headerRight.appendChild(farmBtn)
+  screen.appendChild(farmBtn)
   headerRight.appendChild(createLeaderboardButton())
   headerRight.appendChild(createThemeToggle())
   screen.querySelector('.adv-header').appendChild(headerRight)

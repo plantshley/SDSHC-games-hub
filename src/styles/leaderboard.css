@@ -72,6 +72,7 @@
 }
 
 .adv-lb-card {
+  position: relative;
   width: min(720px, 92cqw);
   max-height: 80cqh;
   display: flex;
@@ -93,7 +94,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 24px 12px;
+  padding: 18px 72px 12px 24px; /* the right side clears the close button */
   border-bottom: 1px solid var(--adv-border);
 }
 
@@ -105,6 +106,9 @@
 }
 
 .adv-lb-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
   width: 32px;
   height: 32px;
   border: none;
@@ -115,6 +119,13 @@
   font-size: 1rem;
   cursor: pointer;
   transition: all 0.2s;
+}
+
+/* 44px touch target around the 32px circle. */
+.adv-lb-close::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
 }
 
 .adv-lb-close:hover,
@@ -2303,12 +2314,6 @@
 }
 
 /* ─── Leaderboard: Teams / Schools toggle (header) and school columns ─── */
-
-.adv-lb-header-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
 
 .adv-lb-groupby {
   display: flex;

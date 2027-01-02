@@ -270,7 +270,7 @@ function createGameplayScreen(players, rounds) {
     timerFill.style.width = `${pct}%`
 
     if (isMultiplayer) {
-      timerFill.style.background = playerFillColor(state.players[state.currentPlayer])
+      timerFill.style.background = `${playerFillColor(state.players[state.currentPlayer])}b3` // 70% opacity
       timerBar.classList.remove('adv-tb-timer-green', 'adv-tb-timer-yellow', 'adv-tb-timer-red')
     } else {
       timerFill.style.background = ''
@@ -934,7 +934,7 @@ function createGameplayScreen(players, rounds) {
     popup.innerHTML = `
       <div class="adv-sw-completion-content">
         <h2 class="adv-sw-completion-heading">Leave Game?</h2>
-        <p class="adv-sw-completion-detail">Your progress will be lost.</p>
+        <p class="adv-sw-completion-detail">Your progress will be lost. Use Quit to leave and keep your scores.</p>
         <div class="adv-sw-completion-btns">
           <button class="adv-sw-comp-btn adv-sw-comp-primary" id="adv-cn-stay">Keep Playing</button>
           <button class="adv-sw-comp-btn" id="adv-cn-leave">Leave</button>

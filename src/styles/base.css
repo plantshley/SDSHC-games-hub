@@ -23,6 +23,8 @@
   font-display: swap;
 }
 
+/* Both symbol files have their descent cut to 340 (from 630 and 423), so icons
+   sit level with the text around them. Do the same to any replacement. */
 @font-face {
   font-family: 'Noto Sans Symbols 2';
   src: url('/assets/fonts/NotoSansSymbols2-Regular.woff2') format('woff2');

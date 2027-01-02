@@ -833,7 +833,7 @@ function createGameplayScreen(players, totalRounds) {
     popup.innerHTML = `
       <div class="adv-sw-completion-content">
         <h2 class="adv-sw-completion-heading">Leave Game?</h2>
-        <p class="adv-sw-completion-detail">Your progress will be lost.</p>
+        <p class="adv-sw-completion-detail">Your progress will be lost. Use Quit to leave and keep your scores.</p>
         <div class="adv-sw-completion-btns">
           <button class="adv-sw-comp-btn adv-sw-comp-primary" id="adv-confirm-stay">Keep Playing</button>
           <button class="adv-sw-comp-btn" id="adv-confirm-leave">Leave</button>

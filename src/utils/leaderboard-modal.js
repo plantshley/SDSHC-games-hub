@@ -106,13 +106,11 @@ async function showLeaderboardModal() {
     <div class="adv-lb-card">
       <div class="adv-lb-header">
         <h3 class="adv-lb-title">${'\u{1F3C6}\u{FE0E}'} Leaderboard</h3>
-        <div class="adv-lb-header-right">
-          <div class="adv-lb-groupby" role="radiogroup" aria-label="Rank by">
-            <button class="adv-lb-groupby-btn" role="radio" data-groupby="team">Teams</button>
-            <button class="adv-lb-groupby-btn" role="radio" data-groupby="school">Schools</button>
-          </div>
-          <button class="adv-lb-close" aria-label="Close">${'✕'}</button>
+        <div class="adv-lb-groupby" role="radiogroup" aria-label="Rank by">
+          <button class="adv-lb-groupby-btn" role="radio" data-groupby="team">Teams</button>
+          <button class="adv-lb-groupby-btn" role="radio" data-groupby="school">Schools</button>
         </div>
+        <button class="adv-lb-close" aria-label="Close">${'✕'}</button>
       </div>
       <div class="adv-lb-tabs" role="tablist">
         ${tabs.map((t, i) => `
