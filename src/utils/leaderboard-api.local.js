@@ -36,6 +36,11 @@ import {
   aggregateLeaderboard,
   dayEventIds,
   dayRoster,
+  mergeDayRoster,
+  withdrawnTeamIds,
+  withdrawnFrom,
+  survivorPatch,
+  isWithdrawnMark,
   dayApprovedTeamIds,
   takeOffRoster,
 } from './leaderboard-shared.js'
@@ -190,6 +195,18 @@ export async function listAllTeams() {
   return [...getTeamsRaw().teams]
 }
 
+/** Every team but the withdrawn ones (withdrawnTeamIds). One with scores stays listed. */
+export async function listAdminTeams() {
+  const teams = getTeamsRaw().teams
+  const gone = new Set(unusedTeams(withdrawnTeamIds(teams, getEventsRaw().events)))
+  return teams.filter(t => !gone.has(t.id))
+}
+
+function unusedTeams(ids) {
+  const scored = new Set(getScoresRaw().scores.map(s => s.teamId))
+  return ids.filter(id => !scored.has(id))
+}
+
 export async function getTeamById(id) {
   return getTeamsRaw().teams.find(t => t.id === id) || null
 }
@@ -305,6 +322,8 @@ export async function mergeTeams(fromId, toId) {
   // Re-point every event roster from the loser to the survivor so a merge
   // leaves no orphaned "(deleted team)" entry and carries event approval over.
   const eventsData = getEventsRaw()
+  const to = teamsData.teams[toIdx]
+  Object.assign(to, survivorPatch(teamsData.teams[fromIdx], to, eventsData.events))
   let eventsChanged = false
   eventsData.events.forEach(ev => {
     const next = reconcileRoster(ev.roster, fromId, toId)
@@ -315,11 +334,6 @@ export async function mergeTeams(fromId, toId) {
   })
   if (eventsChanged) writeJSON(K_EVENTS, eventsData)
 
-  // A survivor with no school adopts the loser's, so a merge never drops a
-  // school link the organizer set.
-  const from = teamsData.teams[fromIdx]
-  const to = teamsData.teams[toIdx]
-  if (!to.schoolId && from.schoolId) to.schoolId = from.schoolId
   teamsData.teams.splice(fromIdx, 1)
   writeJSON(K_TEAMS, teamsData)
 }
@@ -329,12 +343,15 @@ export async function mergeTeams(fromId, toId) {
  * Returns the new roster array, or `null` if the event isn't affected (so the
  * caller can skip the write). If both teams are on the roster, the loser entry
  * is dropped and the survivor keeps the MORE-approved of the two statuses so a
- * merge never silently downgrades a visibility the organizer set.
+ * merge never silently downgrades a visibility the organizer set. A withdrawn
+ * team's mark (withdrawnTeamIds) goes away, or it would hide the survivor.
  */
-function reconcileRoster(roster, fromId, toId) {
-  if (!Array.isArray(roster)) return null
+function reconcileRoster(before, fromId, toId) {
+  if (!Array.isArray(before)) return null
+  const roster = before.filter(r =>
+    !(isWithdrawnMark(r) && (r.teamId === fromId || r.teamId === toId)))
   const fromEntries = roster.filter(r => r.teamId === fromId)
-  if (fromEntries.length === 0) return null
+  if (fromEntries.length === 0) return roster.length < before.length ? roster : null
   const toEntries = roster.filter(r => r.teamId === toId)
   if (toEntries.length === 0) {
     // Winner not yet on the roster: just re-point the loser's entry onto it.
@@ -655,13 +672,15 @@ export async function setEventEndsAt(id, endsAt) {
 export async function deleteEvent(id) {
   const data = getEventsRaw()
   const sibling = data.events.find(e => e.id !== id && dayEventIds(data.events, id).includes(e.id))
-  if (sibling) sibling.roster = dayRoster(data.events, sibling.id)
+  const withdrawn = sibling ? [] : withdrawnFrom(data.events.find(e => e.id === id), getTeamsRaw().teams, data.events)
+  if (sibling) sibling.roster = mergeDayRoster(data.events, sibling.id)
   data.events = data.events.filter(e => e.id !== id)
   writeJSON(K_EVENTS, data)
 
   const scoresData = getScoresRaw()
   scoresData.scores = scoresData.scores.filter(s => s.eventId !== id)
   writeJSON(K_SCORES, scoresData)
+  for (const teamId of unusedTeams(withdrawn)) await deleteTeam(teamId)
 
   if (getActiveEventId() === id) setActiveEventId(null)
 }
@@ -690,9 +709,17 @@ export async function addTeamToEventRoster(eventId, teamId) {
   return ev
 }
 
-/** Admin removal: the team is off the roster and no longer approved for the event. */
+/**
+ * Admin removal: the team is off the roster and no longer approved for the
+ * event. Its withdrawn marks on other events go too, so it stays in admin's lists.
+ */
 export async function removeTeamFromEventRoster(eventId, teamId) {
   updateDayRosters(eventId, roster => roster.filter(r => r.teamId !== teamId))
+  const data = getEventsRaw()
+  for (const ev of data.events) {
+    ev.roster = (ev.roster || []).filter(r => !(r.teamId === teamId && isWithdrawnMark(r)))
+  }
+  writeJSON(K_EVENTS, data)
 }
 
 /** Roster-screen removal: an approved team stays approved (see takeOffRoster). */

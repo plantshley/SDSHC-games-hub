@@ -243,8 +243,11 @@ function createGameplayScreen(players, rounds) {
 
   const TURN_TIME = 30
 
+  let paused = false // the Leave Game popup is open
+
   function startTimer() {
     stopTimer()
+    if (paused) return // Keep Playing starts it
     state.timerStart = Date.now()
     updateTimerDisplay()
     state.timerInterval = setInterval(updateTimerDisplay, 100)
@@ -921,9 +924,10 @@ function createGameplayScreen(players, rounds) {
     const hasProgress = state.currentRound > 0 || state.solvedGroups.length > 0 || state.mistakesThisRound > 0
     if (!hasProgress) { cleanup(); runScores.discard(); transitionTo(el, createIntroScreen()); return }
 
+    // The popup covers the game, so a guess being checked finishes behind it.
+    // Only the timer has to wait.
     stopTimer()
-    const prevPhase = state.phase
-    state.phase = 'confirm'
+    paused = true
 
     const popup = document.createElement('div')
     popup.className = 'adv-sw-completion-overlay'
@@ -942,8 +946,8 @@ function createGameplayScreen(players, rounds) {
 
     onTap(popup.querySelector('#adv-cn-stay'), () => {
       popup.remove()
-      state.phase = prevPhase
-      if (prevPhase === 'selecting') startTimer()
+      paused = false
+      if (state.phase === 'selecting') startTimer()
     })
     onTap(popup.querySelector('#adv-cn-leave'), () => {
       runScores.discard()

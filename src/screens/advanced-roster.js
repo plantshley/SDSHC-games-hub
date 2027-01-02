@@ -17,7 +17,8 @@
  *
  * ✕ takes a team off the roster but never takes away its approval: an approved
  * team stays in the dropdown and comes back approved. Only an admin's Remove
- * un-approves it.
+ * un-approves it. A team still awaiting approval also leaves admin's pending
+ * list (withdrawnTeamIds in leaderboard-shared.js).
  *
  * Each team can carry a school (school-picker.js). Team identity is name +
  * school, so "Team 1" from two schools stays two teams.
@@ -142,6 +143,7 @@ export function createAdvancedRosterScreen() {
   // A new team starts with its school's colors until someone picks their own.
   const schoolPicker = createSchoolPicker({
     onChange: ({ colors }) => { if (!colorsPicked) mountColorPicker(colors) },
+    onEnter: () => colorPicker.focus(),
   })
   schoolRow.appendChild(schoolPicker.el)
 
@@ -152,8 +154,9 @@ export function createAdvancedRosterScreen() {
       sublabel: k.school ? k.school.name : '',
       known: k,
     })),
-    emptyText: () => knownTeams ? 'No approved teams yet. Type a new name.' : 'Loading teams…',
-    onSelect: (option) => {
+    emptyText: (query) => !knownTeams ? 'Loading teams…'
+      : query ? 'No approved teams match.' : 'No approved teams yet. Type a new name.',
+    onSelect: (option, byKey) => {
       input.value = option.label
       const { team, school } = option.known
       schoolPicker.setValue(
@@ -165,6 +168,7 @@ export function createAdvancedRosterScreen() {
       savedTeamName = option.label
       mountColorPicker(getTeamColors(team))
       showError('')
+      if (byKey) schoolPicker.focus()
     },
   })
   loadKnownTeams()
@@ -237,7 +241,7 @@ export function createAdvancedRosterScreen() {
     const val = input.value.trim()
     if (!val) {
       showError('Enter a team or school name.')
-      input.focus()
+      teamCombo.focus()
       return
     }
     if (!isClean(val)) {
@@ -271,7 +275,7 @@ export function createAdvancedRosterScreen() {
       resetColorPicker()
       loadKnownTeams()
       renderRoster()
-      input.focus()
+      teamCombo.focus()
     } catch (err) {
       // Deleted between the check above and the roster write.
       if (err && err.message === 'Event not found') {
@@ -289,11 +293,21 @@ export function createAdvancedRosterScreen() {
     e.preventDefault()
     handleAdd()
   })
+  // Enter or Space on the button: a click with no pointer behind it.
+  addBtn.addEventListener('click', (e) => { if (e.detail === 0) handleAdd() })
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !eventGone) {
-      e.preventDefault()
-      handleAdd()
+    // Enter moves on to the school, then the colors. Only the button adds.
+    if (e.key !== 'Enter' || eventGone) return
+    e.preventDefault()
+    if (e.repeat) return
+    if (!input.value.trim()) {
+      showError('Enter a team or school name.')
+      return
     }
+    showError('')
+    clearTimeout(suggestTimer)
+    schoolPicker.suggestFrom(input.value) // now, not while they're in the field
+    schoolPicker.focus()
   })
 
   onTap(screen.querySelector('#adv-roster-continue'), async () => {
@@ -515,7 +529,7 @@ function createSchoolChoiceScreen() {
     syncTyped()
     if (!selected) {
       showError('Pick your school from the list.')
-      input.focus()
+      combo.focus()
       return
     }
     setSessionSchool(selected)

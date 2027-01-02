@@ -460,7 +460,7 @@ function attachTeamRowHandlers(row, player, i, players, eventId, roster, opts) {
   // over Enter's blur-to-commit.
   const combo = attachCombobox(input, {
     getOptions: () => teamOptions(currentRoster()),
-    emptyText: 'No approved teams yet. Type your team name.',
+    emptyText: (query) => query ? 'No approved teams match.' : 'No approved teams yet. Type your team name.',
     onSelect: (option) => {
       input.value = option.label
       player.teamName = option.label

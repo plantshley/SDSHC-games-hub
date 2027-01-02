@@ -15,7 +15,7 @@
  */
 
 import { navigate } from '../router.js'
-import { onTap } from '../utils/tap.js'
+import { onTap, onBackdropClick } from '../utils/tap.js'
 import {
   listOpenEvents,
   listEvents,
@@ -27,8 +27,8 @@ import {
   getActiveEventId,
   setActiveEventId,
   getEventById,
-  listPendingTeams,
   listAllTeams,
+  listAdminTeams,
   approveTeam,
   renameTeam,
   deleteTeam,
@@ -352,9 +352,9 @@ export function createAdvancedAdminScreen() {
   const liveSections = [
     { key: 'active', id: 'sec-active-event', uses: ['events'], draw: () => renderActiveEvent() },
     { key: 'roster', id: 'sec-roster', uses: ['teams', 'schools', 'events'], draw: () => renderRoster() },
-    { key: 'pending', id: 'sec-pending', uses: ['teams', 'schools'], draw: () => renderPending() },
+    { key: 'pending', id: 'sec-pending', uses: ['teams', 'schools', 'events'], draw: () => renderPending() },
     { key: 'teams', id: 'sec-teams', uses: ['teams', 'schools', 'events'], draw: () => renderTeams() },
-    { key: 'schools', id: 'sec-schools', uses: ['teams', 'schools'], draw: () => renderSchools() },
+    { key: 'schools', id: 'sec-schools', uses: ['teams', 'schools', 'events'], draw: () => renderSchools() },
     { key: 'events', id: 'sec-events', uses: ['events'], draw: () => renderEvents() },
     // Games save as they go, so this one changes often. Hold it to one redraw
     // every few seconds, or rows would keep moving under the pointer.
@@ -365,9 +365,10 @@ export function createAdvancedAdminScreen() {
   let pressedEl = null // what a finger or mouse button is down on
   let waitTimer = 0
 
-  /** True while a redraw would interrupt someone: a press, or a field in use. */
+  /** True while a redraw would interrupt someone: a press, selected text, or a field in use. */
   function inUse(el) {
     if (pressedEl && el.contains(pressedEl)) return true
+    if (hasSelectedText(el)) return true
     const a = document.activeElement
     return !!a && el.contains(a)
       && a.matches('select, input:not([type="checkbox"]):not([type="radio"]):not(.adv-admin-search)')
@@ -409,6 +410,11 @@ export function createAdvancedAdminScreen() {
   screen.addEventListener('pointerup', release, true)
   screen.addEventListener('pointercancel', release, true)
   screen.addEventListener('focusout', () => setTimeout(drawWaiting))
+  const onSelection = () => {
+    if (!screen.isConnected) document.removeEventListener('selectionchange', onSelection)
+    else if (waiting.size && getSelection().isCollapsed) drawWaiting()
+  }
+  document.addEventListener('selectionchange', onSelection)
 
   let stopWatching = null
   function watchForChanges() {
@@ -830,7 +836,8 @@ export function createAdvancedAdminScreen() {
   async function renderPending() {
     const el = screen.querySelector('#sec-pending')
     const newest = takeTurn('pending')
-    const [teams, schools] = await Promise.all([listPendingTeams(), listAllSchools()])
+    const [allTeams, schools] = await Promise.all([listAdminTeams(), listAllSchools()])
+    const teams = allTeams.filter(t => t.status === 'pending')
     if (!newest()) return
     const restorePlace = keepPlace(el)
     const badge = screen.querySelector('#pending-count')
@@ -906,7 +913,7 @@ export function createAdvancedAdminScreen() {
   async function renderTeams() {
     const el = screen.querySelector('#sec-teams')
     const newest = takeTurn('teams')
-    const [teams, events, schools] = await Promise.all([listAllTeams(), listEvents(), listAllSchools()])
+    const [teams, events, schools] = await Promise.all([listAdminTeams(), listEvents(), listAllSchools()])
     if (!newest()) return
     const restorePlace = keepPlace(el)
     const schoolName = new Map(schools.map(sc => [sc.id, sc.name]))
@@ -1053,7 +1060,7 @@ export function createAdvancedAdminScreen() {
   async function renderSchools() {
     const el = screen.querySelector('#sec-schools')
     const newest = takeTurn('schools')
-    const [schools, teams] = await Promise.all([listAllSchools(), listAllTeams()])
+    const [schools, teams] = await Promise.all([listAllSchools(), listAdminTeams()])
     if (!newest()) return
     const restorePlace = keepPlace(el)
     const badge = screen.querySelector('#schools-pending-count')
@@ -1155,7 +1162,7 @@ export function createAdvancedAdminScreen() {
         label: 'Delete',
         done: 'Deleted',
         danger: true,
-        confirm: (count) => ({ title: `Delete ${count}?`, body: 'Their teams and scores stay, with no school.' }),
+        confirm: (count) => ({ title: `Delete ${count}?`, body: 'Their teams and scores stay, but school will be set to No School.' }),
         run: deleteSchool,
       },
     ])
@@ -1206,7 +1213,7 @@ export function createAdvancedAdminScreen() {
         row.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
           if (!(await confirmDialog({
             title: `Delete ${school.name}?`,
-            body: 'Its teams and scores stay, with no school.',
+            body: 'Its teams and scores stay, but school will be set to No School.',
             confirmLabel: 'Delete',
           }))) return
           await deleteSchool(id)
@@ -1407,7 +1414,6 @@ export function createAdvancedAdminScreen() {
         <div class="adv-roster-modal-list">Loading…</div>
       </div>
     `
-    const card = overlay.querySelector('.adv-roster-modal-card')
     const form = overlay.querySelector('.adv-roster-modal-add')
     const nameInput = overlay.querySelector('[data-act="add-name"]')
     const feedback = overlay.querySelector('.adv-roster-modal-feedback')
@@ -1444,7 +1450,8 @@ export function createAdvancedAdminScreen() {
         sublabel: k.school ? k.school.name : '',
         known: k,
       })),
-      emptyText: () => knownTeams ? 'No approved teams yet. Type a new name.' : 'Loading teams…',
+      emptyText: (query) => !knownTeams ? 'Loading teams…'
+        : query ? 'No approved teams match.' : 'No approved teams yet. Type a new name.',
       onSelect: (option) => {
         nameInput.value = option.label
         const { team, school } = option.known
@@ -1505,7 +1512,7 @@ export function createAdvancedAdminScreen() {
     let listTimer = 0
     function listInUse() {
       const a = document.activeElement
-      return listPressed || !!(a && a.matches('select') && listEl.contains(a))
+      return listPressed || hasSelectedText(listEl) || !!(a && a.matches('select') && listEl.contains(a))
     }
     async function paintList() {
       const turn = ++listTurn
@@ -1612,16 +1619,18 @@ export function createAdvancedAdminScreen() {
     overlay.addEventListener('pointerup', releaseList)
     overlay.addEventListener('pointercancel', releaseList)
     listEl.addEventListener('focusout', () => setTimeout(paintIfFree))
+    document.addEventListener('selectionchange', paintIfFree)
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault()
       const name = nameInput.value.trim()
       if (!name) {
-        nameInput.focus()
+        teamCombo.focus()
         return
       }
       if (!isClean(name)) {
         setFeedback('Pick a different name.', 'error')
+        teamCombo.focus()
         nameInput.select()
         return
       }
@@ -1645,11 +1654,12 @@ export function createAdvancedAdminScreen() {
         console.error('pre-create team failed', err)
         setFeedback('Could not add that team. Try again.', 'error')
       }
-      nameInput.focus()
+      teamCombo.focus()
     })
 
     function close() {
       document.removeEventListener('keydown', onKey)
+      document.removeEventListener('selectionchange', paintIfFree)
       stopModalWatch()
       overlay.remove()
       // A pre-created team is also a new statewide-pending team, so refresh the
@@ -1662,14 +1672,12 @@ export function createAdvancedAdminScreen() {
     function onKey(e) { if (e.key === 'Escape') close() }
 
     onTap(overlay.querySelector('[data-act="close"]'), close)
-    // Backdrop click (outside the card) closes; clicks inside don't bubble out.
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close() })
-    card.addEventListener('click', (e) => e.stopPropagation())
+    onBackdropClick(overlay, close)
     document.addEventListener('keydown', onKey)
 
     document.body.appendChild(overlay)
     paintList()
-    setTimeout(() => nameInput.focus(), 50)
+    setTimeout(() => teamCombo.focus(), 50)
   }
 
   async function renderScores() {
@@ -2077,7 +2085,7 @@ function openRenamePrompt(kind, current) {
       e.stopPropagation()
       finish(null)
     })
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) finish(null) })
+    onBackdropClick(overlay, () => finish(null))
     document.addEventListener('keydown', onKey)
     document.body.appendChild(overlay)
     requestAnimationFrame(() => overlay.classList.add('adv-color-show'))
@@ -2124,6 +2132,12 @@ function tickHtml(id, name) {
 // event name, so it's escaped.
 function scopePill(status, scopeLabel) {
   return `<span class="adv-admin-row-status adv-admin-status-${status}" title="${escapeHtml(status)} (${escapeHtml(scopeLabel)})">${status} ${'·'} ${escapeHtml(scopeLabel)}</span>`
+}
+
+/** True while text inside `el` is selected, for copying. */
+function hasSelectedText(el) {
+  const sel = getSelection()
+  return !!sel && !sel.isCollapsed && sel.containsNode(el, true)
 }
 
 function escapeHtml(s) {

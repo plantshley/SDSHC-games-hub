@@ -53,6 +53,11 @@ import {
   aggregateLeaderboard,
   dayEventIds,
   dayRoster,
+  mergeDayRoster,
+  withdrawnTeamIds,
+  withdrawnFrom,
+  survivorPatch,
+  isWithdrawnMark,
   dayApprovedTeamIds,
   takeOffRoster,
 } from './leaderboard-shared.js'
@@ -211,6 +216,22 @@ export async function listAllTeams() {
   return readAll(C_TEAMS)
 }
 
+/** Every team but the withdrawn ones (withdrawnTeamIds). One with scores stays listed. */
+export async function listAdminTeams() {
+  const [teams, events] = await Promise.all([readAll(C_TEAMS), readAll(C_EVENTS)])
+  const gone = new Set(await unusedTeams(withdrawnTeamIds(teams, events)))
+  return teams.filter(t => !gone.has(t.id))
+}
+
+async function unusedTeams(ids) {
+  const scored = new Set()
+  for (let i = 0; i < ids.length; i += 30) { // the most an `in` query takes
+    const snap = await getDocs(query(collection(getDb(), C_SCORES), where('teamId', 'in', ids.slice(i, i + 30))))
+    for (const d of snap.docs) scored.add(d.data().teamId)
+  }
+  return ids.filter(id => !scored.has(id))
+}
+
 export async function getTeamById(id) {
   return readDoc(C_TEAMS, id)
 }
@@ -327,12 +348,8 @@ export async function mergeTeams(fromId, toId) {
     }
   }
 
-  // A survivor with no school adopts the loser's, so a merge never drops a
-  // school link the organizer set.
-  const fromSchool = fromSnap.data().schoolId
-  if (!toSnap.data().schoolId && fromSchool) {
-    await settleWrite(updateDoc(doc(getDb(), C_TEAMS, toId), { schoolId: fromSchool }))
-  }
+  const patch = survivorPatch(fromSnap.data(), { id: toId, ...toSnap.data() }, events)
+  if (Object.keys(patch).length) await settleWrite(updateDoc(doc(getDb(), C_TEAMS, toId), patch))
 
   await settleWrite(deleteDoc(fromRef))
 }
@@ -342,12 +359,15 @@ export async function mergeTeams(fromId, toId) {
  * Returns the new roster array, or `null` if the event isn't affected (so the
  * caller can skip the write). If both teams are on the roster, the loser entry
  * is dropped and the survivor keeps the MORE-approved of the two statuses so a
- * merge never silently downgrades a visibility the organizer set.
+ * merge never silently downgrades a visibility the organizer set. A withdrawn
+ * team's mark (withdrawnTeamIds) goes away, or it would hide the survivor.
  */
-function reconcileRoster(roster, fromId, toId) {
-  if (!Array.isArray(roster)) return null
+function reconcileRoster(before, fromId, toId) {
+  if (!Array.isArray(before)) return null
+  const roster = before.filter(r =>
+    !(isWithdrawnMark(r) && (r.teamId === fromId || r.teamId === toId)))
   const fromEntries = roster.filter(r => r.teamId === fromId)
-  if (fromEntries.length === 0) return null
+  if (fromEntries.length === 0) return roster.length < before.length ? roster : null
   const toEntries = roster.filter(r => r.teamId === toId)
   if (toEntries.length === 0) {
     // Winner not yet on the roster: just re-point the loser's entry onto it.
@@ -632,10 +652,11 @@ export async function setEventEndsAt(id, endsAt) {
  * session of its Day first, since the Day shares one roster.
  */
 export async function deleteEvent(id) {
-  const events = await readAll(C_EVENTS)
+  const [events, teams] = await Promise.all([readAll(C_EVENTS), readAll(C_TEAMS)])
   const sibling = dayEventIds(events, id).find(other => other !== id)
+  const withdrawn = sibling ? [] : withdrawnFrom(events.find(e => e.id === id), teams, events)
   if (sibling) {
-    await settleWrite(updateDoc(doc(getDb(), C_EVENTS, sibling), { roster: dayRoster(events, sibling) }))
+    await settleWrite(updateDoc(doc(getDb(), C_EVENTS, sibling), { roster: mergeDayRoster(events, sibling) }))
   }
   await settleWrite(deleteDoc(doc(getDb(), C_EVENTS, id)))
 
@@ -643,6 +664,7 @@ export async function deleteEvent(id) {
     query(collection(getDb(), C_SCORES), where('eventId', '==', id))
   )
   await deleteRefsInChunks(scoreSnap.docs.map(d => d.ref))
+  for (const teamId of await unusedTeams(withdrawn)) await deleteTeam(teamId)
 
   if (getActiveEventId() === id) setActiveEventId(null)
 }
@@ -678,9 +700,19 @@ export async function addTeamToEventRoster(eventId, teamId) {
   return { ...ev, roster: [...roster, entry] }
 }
 
-/** Admin removal: the team is off the roster and no longer approved for the event. */
+/**
+ * Admin removal: the team is off the roster and no longer approved for the
+ * event. Its withdrawn marks on other events go too, so it stays in admin's lists.
+ */
 export async function removeTeamFromEventRoster(eventId, teamId) {
-  await updateDayRosters(eventId, teamId, roster => roster.filter(r => r.teamId !== teamId))
+  const events = await readAll(C_EVENTS)
+  await updateDayRosters(eventId, teamId, roster => roster.filter(r => r.teamId !== teamId), events)
+  const day = dayEventIds(events, eventId)
+  const marked = (r) => r.teamId === teamId && isWithdrawnMark(r)
+  for (const ev of events) {
+    if (day.includes(ev.id) || !(ev.roster || []).some(marked)) continue
+    await settleWrite(updateDoc(doc(getDb(), C_EVENTS, ev.id), { roster: ev.roster.filter(r => !marked(r)) }))
+  }
 }
 
 /** Roster-screen removal: an approved team stays approved (see takeOffRoster). */

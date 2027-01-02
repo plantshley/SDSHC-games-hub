@@ -275,6 +275,7 @@
 }
 
 .adv-game-card-icon {
+  font-family: 'Noto Sans Symbols 2', sans-serif;
   font-size: 3rem;
   line-height: 1;
   filter: drop-shadow(0 0 8px var(--adv-glow));
@@ -389,6 +390,7 @@
 
 .adv-help-rules li::before {
   content: attr(data-icon);
+  font-family: 'Noto Sans Symbols 2', sans-serif;
   position: absolute;
   left: 0;
   width: 18px;

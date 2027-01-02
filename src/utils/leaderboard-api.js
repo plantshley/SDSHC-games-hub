@@ -24,6 +24,7 @@ export const getOrCreateTeam = impl.getOrCreateTeam
 export const listApprovedTeams = impl.listApprovedTeams
 export const listPendingTeams = impl.listPendingTeams
 export const listAllTeams = impl.listAllTeams
+export const listAdminTeams = impl.listAdminTeams
 export const getTeamById = impl.getTeamById
 export const approveTeam = impl.approveTeam
 export const hideTeam = impl.hideTeam

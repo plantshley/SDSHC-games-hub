@@ -605,7 +605,8 @@ function createGameplayScreen(players) {
       transitionTo(el, createIntroScreen())
       return
     }
-    state.phase = 'confirm'
+    // The popup covers the game, so the phase stays as it is: an open question
+    // can still be answered after Keep Playing.
     const popup = document.createElement('div')
     popup.className = 'adv-sw-completion-overlay'
     popup.innerHTML = `
@@ -622,7 +623,7 @@ function createGameplayScreen(players) {
     requestAnimationFrame(() => popup.classList.add('adv-sw-popup-show'))
     onTap(popup.querySelector('#adv-confirm-stay'), () => {
       popup.classList.remove('adv-sw-popup-show')
-      setTimeout(() => { popup.remove(); state.phase = 'board' }, 300)
+      setTimeout(() => popup.remove(), 300)
     })
     onTap(popup.querySelector('#adv-confirm-leave'), () => {
       runScores.discard()

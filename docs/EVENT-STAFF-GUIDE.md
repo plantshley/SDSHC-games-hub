@@ -336,7 +336,7 @@ Students type a team name, pick their **School**, optionally change the two team
 - The app suggests a school based on the team name. Students can pick a different one, or add one that isn't listed. A school added by students stays **pending** until you approve it.
 - A brand-new name creates the team as **pending**, on the event roster as **pending**.
 - Rude names are blocked on the spot.
-- The **✕** next to a team takes it off the roster in every session. An approved team stays approved: its scores still count, and students can pick it again. In Admin it shows as **off roster**. Only **Remove** in Admin takes away the approval.
+- The **✕** next to a team takes it off the roster in every session. An approved team stays approved: its scores still count, and students can pick it again. In Admin it shows as **off roster**. Only **Remove** in Admin takes away the approval. A team still waiting for approval also leaves Admin's lists, unless it already has scores.
 - Reachable later via **"Manage roster"** in the game-select header.
 
 **If you pre-created your teams, students can skip past this screen** — just tap "Start playing →". They'll pick their team on the game intros instead.

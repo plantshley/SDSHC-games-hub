@@ -1597,6 +1597,11 @@
   outline: none;
 }
 
+.adv-color-swatch:focus-visible {
+  outline: 2px solid var(--adv-accent);
+  outline-offset: 3px;
+}
+
 .adv-color-swatch:hover {
   transform: scale(1.12);
 }
@@ -2649,7 +2654,9 @@
    selection so a long-press on the touchscreen doesn't select text mid-game. */
 .adv-admin,
 .adv-roster-modal,
-.adv-rename-overlay {
+.adv-rename-overlay,
+body:has(.adv-admin) .adv-color-overlay,
+.adv-admin-flash {
   -webkit-user-select: text;
   user-select: text;
 }

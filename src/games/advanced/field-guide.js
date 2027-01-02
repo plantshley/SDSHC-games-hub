@@ -362,11 +362,11 @@ function createGameplayScreen(players, selection) {
     phase: 'init', // init | viewing | feedback | moving | complete
     round: 0,
     cluesRevealed: 1,
-    choices: [],
     correctIdx: -1,
     missedItems: [],
     answeredIds: new Set(),
-    answers: new Map(), // item id -> { options, correctIdx, picked }, to show it again
+    answers: new Map(), // item id -> { picked }, to show it again
+    opened: new Map(), // item id -> { options, correctIdx, clues }, so skipping and coming back changes nothing
     turnTaken: false, // the current player has answered, so the next new photo is someone else's
     playedCategories: new Set(),
     shownImpactIds: new Set(),
@@ -785,7 +785,6 @@ function createGameplayScreen(players, selection) {
     const item = items[state.round]
     const past = state.answers.get(item.id) // already answered: show it as it was left
     state.phase = past ? 'feedback' : 'viewing'
-    state.cluesRevealed = 0
     clearClueRevealTimers()
     clearNext()
     updateTurnDisplay()
@@ -805,8 +804,8 @@ function createGameplayScreen(players, selection) {
     updateNavButtons()
 
     // Generate choices
-    const { options, correctIdx } = past || generateChoices(item)
-    state.choices = options
+    if (!state.opened.has(item.id)) state.opened.set(item.id, { ...generateChoices(item), clues: 0 })
+    const { options, correctIdx, clues } = state.opened.get(item.id)
     state.correctIdx = correctIdx
 
     // Load photo
@@ -831,18 +830,17 @@ function createGameplayScreen(players, selection) {
       preloadImage(next.chosenImage || next.image)
     }
 
-    // Set clues — all start hidden, player taps "Show Clue" to reveal first
+    // Clues start hidden. Player taps "Show Clue" to reveal the first.
     clueEls.forEach((c, i) => {
       c.textContent = item.clues[i]
-      c.classList.toggle('adv-fg-clue-hidden', !past)
+      c.classList.toggle('adv-fg-clue-hidden', !past && i >= clues)
     })
 
-    // Controls — start at 400 pts with "Show Clue" button
     controlsEl.style.display = ''
     ptsEl.style.display = ''
-    ptsEl.textContent = past ? 'Already answered' : '400 pts available'
-    moreCluesBtn.style.display = ''
-    moreCluesBtn.textContent = 'Show Clue (\u2212100 pts)'
+    state.cluesRevealed = clues
+    paintClueControls()
+    if (past) ptsEl.textContent = 'Already answered'
 
     // Significance shows once the photo is answered
     significanceEl.classList.toggle('adv-fg-clue-hidden', !past)
@@ -877,15 +875,17 @@ function createGameplayScreen(players, selection) {
 
     clueEls[state.cluesRevealed].classList.remove('adv-fg-clue-hidden')
     state.cluesRevealed++
+    state.opened.get(items[state.round].id).clues = state.cluesRevealed
+    paintClueControls()
+  }
 
+  /** The points left for this photo, and the button for the next clue. */
+  function paintClueControls() {
     const ptsAvailable = (4 - state.cluesRevealed) * 100
     ptsEl.textContent = `${ptsAvailable} pts available`
 
-    if (state.cluesRevealed >= 3) {
-      moreCluesBtn.style.display = 'none'
-    } else {
-      moreCluesBtn.textContent = 'More Clues (\u2212100 pts)'
-    }
+    moreCluesBtn.style.display = state.cluesRevealed >= 3 ? 'none' : ''
+    moreCluesBtn.textContent = `${state.cluesRevealed ? 'More Clues' : 'Show Clue'} (\u2212100 pts)`
   }
 
   // ── Handle Answer ──
@@ -910,7 +910,7 @@ function createGameplayScreen(players, selection) {
     // Track this item as answered (correct or not) so it won't appear as a
     // distractor, and going back to it shows this answer
     state.answeredIds.add(item.id)
-    state.answers.set(item.id, { options: state.choices, correctIdx: state.correctIdx, picked: btnIdx })
+    state.answers.set(item.id, { picked: btnIdx })
     state.turnTaken = true
     updateLevelIndicator()
     guessGuard.answered(state.currentPlayer, isCorrect)
@@ -1230,7 +1230,7 @@ function createGameplayScreen(players, selection) {
   // ── Confirm Back ──
 
   function confirmBack() {
-    if (state.round === 0 && state.phase === 'viewing' && state.cluesRevealed === 0) {
+    if (state.round === 0 && state.phase === 'viewing' && state.cluesRevealed === 0 && state.answers.size === 0) {
       cancelled = true
       runScores.discard()
       transitionTo(el, createIntroScreen())

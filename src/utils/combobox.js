@@ -26,16 +26,19 @@ const LIST_MAX_WIDTH = 520 // px; the list may outgrow its field up to this
 const EDGE = 8             // px kept clear of the viewport edges
 
 /**
+ * The list opens on a tap, on typing, or on tabbing in. Code that puts the
+ * cursor in the field uses the returned `focus()`, which leaves it closed.
+ *
  * @param {HTMLInputElement} input
  * @param {Object} opts
  * @param {() => Array<{ value: any, label: string, sublabel?: string }>} opts.getOptions
- * @param {(option: object) => void} opts.onSelect
+ * @param {(option: object, byKey: boolean) => void} opts.onSelect - `byKey`: picked with Enter
  * @param {{ value: any, label: string, sublabel?: string }} [opts.pinned] - always first, never filtered
  * @param {(query: string, options: object[]) => ({ label: string }|null)} [opts.getAction] - bottom row
- * @param {(query: string) => void} [opts.onAction]
- * @param {string|(() => string)} [opts.emptyText] - shown when there is nothing to list
+ * @param {(query: string, byKey: boolean) => void} [opts.onAction]
+ * @param {string|((query: string) => string)} [opts.emptyText] - shown when there is nothing to list
  * @param {(options: object[], query: string) => object[]} [opts.order] - reorder after filtering
- * @returns {{ open: () => void, close: () => void, isOpen: () => boolean, refresh: () => void }}
+ * @returns {{ open: () => void, focus: () => void, close: () => void, isOpen: () => boolean, refresh: () => void }}
  */
 export function attachCombobox(input, opts) {
   const id = `adv-combo-${++comboSeq}`
@@ -83,7 +86,7 @@ export function attachCombobox(input, opts) {
     for (const o of options) out.push({ kind: 'option', option: o })
     const action = opts.getAction ? opts.getAction(filterText.trim(), options) : null
     if (action) out.push({ kind: 'action', option: action })
-    const emptyText = typeof opts.emptyText === 'function' ? opts.emptyText() : opts.emptyText
+    const emptyText = typeof opts.emptyText === 'function' ? opts.emptyText(filterText.trim()) : opts.emptyText
     if (out.length === 0 && emptyText) out.push({ kind: 'empty', option: { label: emptyText } })
     return out
   }
@@ -196,12 +199,12 @@ export function attachCombobox(input, opts) {
     close()
   }
 
-  function choose(i) {
+  function choose(i, byKey = false) {
     const r = rows[i]
     if (!r || r.kind === 'empty') return
     close()
-    if (r.kind === 'action') opts.onAction && opts.onAction(filterText.trim())
-    else opts.onSelect(r.option)
+    if (r.kind === 'action') opts.onAction && opts.onAction(filterText.trim(), byKey)
+    else opts.onSelect(r.option, byKey)
   }
 
   // Keep focus in the input while interacting with the list, so picking a row
@@ -223,9 +226,19 @@ export function attachCombobox(input, opts) {
     else openList(true)
   })
 
-  input.addEventListener('focus', () => openList(true))
+  // Switching to another window and back blurs and refocuses the field, which
+  // shouldn't open the list either.
+  let quiet = false
+  input.addEventListener('focus', () => {
+    if (!quiet) openList(true)
+    quiet = false
+  })
+  input.addEventListener('click', () => { if (!open) openList(true) })
   input.addEventListener('input', () => openList(false))
-  input.addEventListener('blur', () => close())
+  input.addEventListener('blur', () => {
+    close()
+    quiet = document.activeElement === input
+  })
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
@@ -244,7 +257,7 @@ export function attachCombobox(input, opts) {
       // Picking a row replaces the field's own Enter behavior.
       e.preventDefault()
       e.stopImmediatePropagation()
-      choose(active)
+      choose(active, true)
     } else if (e.key === 'Escape' && open) {
       // Close just the list, not an enclosing modal.
       e.preventDefault()
@@ -255,6 +268,12 @@ export function attachCombobox(input, opts) {
 
   return {
     open: () => openList(true),
+    focus() {
+      if (document.activeElement === input) return
+      quiet = true
+      input.focus()
+      quiet = false
+    },
     close,
     isOpen: () => open,
     refresh: () => { if (open) render() },

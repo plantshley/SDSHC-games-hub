@@ -103,7 +103,7 @@ export function schoolColorsPatch(team, school, previousSchool) {
  *
  * @param {{ color1: string, color2: string }} initial
  * @param {(colors: { color1: string, color2: string }) => void} [onChange]
- * @returns {{ el: HTMLElement, getValue: () => { color1: string, color2: string } }}
+ * @returns {{ el: HTMLElement, getValue: () => { color1: string, color2: string }, focus: () => void }}
  */
 export function createColorSwatchPicker(initial, onChange) {
   const state = {
@@ -145,22 +145,42 @@ export function createColorSwatchPicker(initial, onChange) {
     chip.style.background = `linear-gradient(135deg, ${state.color1}, ${state.color2})`
   }
 
-  el.querySelectorAll('.adv-color-row').forEach(row => {
-    const slot = row.dataset.slot
-    row.querySelectorAll('.adv-color-swatch').forEach(sw => {
-      onTap(sw, (e) => {
+  const rows = [...el.querySelectorAll('.adv-color-row')].map(r => [...r.querySelectorAll('.adv-color-swatch')])
+  rows.forEach((swatches, r) => {
+    const slot = r === 0 ? 'color1' : 'color2'
+    swatches.forEach((sw, i) => {
+      const pick = (e) => {
         e.preventDefault()
         e.stopPropagation()
         state[slot] = sw.dataset.color
         refresh()
         if (onChange) onChange({ ...state })
+      }
+      onTap(sw, pick)
+      // Keyboard: arrows move, Enter or Space picks.
+      sw.addEventListener('keydown', (e) => {
+        const to = {
+          ArrowLeft: swatches[i - 1], ArrowRight: swatches[i + 1],
+          ArrowUp: rows[r - 1]?.[i], ArrowDown: rows[r + 1]?.[i],
+        }[e.key]
+        if (to) {
+          e.preventDefault()
+          to.focus()
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          if (e.repeat || state[slot] === sw.dataset.color) e.preventDefault()
+          else pick(e)
+        }
       })
     })
   })
 
   refresh()
 
-  return { el, getValue: () => ({ ...state }) }
+  return {
+    el,
+    getValue: () => ({ ...state }),
+    focus: () => (el.querySelector('.adv-color-swatch-active') || rows[0][0]).focus(),
+  }
 }
 
 /**
@@ -204,7 +224,19 @@ export function openColorPopover(initial, onSave, { title = 'Team colors' } = {}
   document.body.appendChild(overlay)
   requestAnimationFrame(() => overlay.classList.add('adv-color-show'))
 
+  // Captured on window, so Escape closes this and not a modal underneath.
+  const onKey = (e) => {
+    if (!overlay.isConnected) {
+      window.removeEventListener('keydown', onKey, true)
+    } else if (e.key === 'Escape') {
+      e.stopPropagation()
+      close()
+    }
+  }
+  window.addEventListener('keydown', onKey, true)
+
   const close = () => {
+    window.removeEventListener('keydown', onKey, true)
     overlay.classList.remove('adv-color-show')
     setTimeout(() => overlay.remove(), 200)
   }

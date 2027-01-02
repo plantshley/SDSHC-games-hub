@@ -31,6 +31,7 @@ const UNAPPROVED_LABEL = 'School awaiting approval'
  * @param {Object} [opts]
  * @param {string} [opts.inputClass] - class for the text input (matches the host form)
  * @param {boolean} [opts.approveNew] - admin only: a school added here is approved right away
+ * @param {() => void} [opts.onEnter] - Enter settled the field (picked, added, or left as is)
  * @param {(value: { schoolId: string|null, schoolName: string, colors: { color1: string, color2: string }|null }) => void} [opts.onChange]
  * @returns {{
  *   el: HTMLElement,
@@ -40,9 +41,10 @@ const UNAPPROVED_LABEL = 'School awaiting approval'
  *   commit: () => Promise<void>,
  *   reset: () => void,
  *   refresh: () => Promise<void>,
+ *   focus: () => void,
  * }}
  */
-export function createSchoolPicker({ inputClass = 'adv-roster-input', approveNew = false, onChange } = {}) {
+export function createSchoolPicker({ inputClass = 'adv-roster-input', approveNew = false, onChange, onEnter } = {}) {
   const el = document.createElement('div')
   el.className = 'adv-school-picker'
   el.innerHTML = `
@@ -75,17 +77,24 @@ export function createSchoolPicker({ inputClass = 'adv-roster-input', approveNew
       if (schools.some(s => s.normalized === norm)) return null
       return { label: `Add “${query}” as a new school` }
     },
-    onSelect: (option) => {
+    onSelect: (option, byKey) => {
       manual = true
       setSelected(option.value ? { id: option.value, name: option.label } : null)
-      input.blur()
+      leave(byKey)
     },
     onAction: startAdd,
   })
 
-  function startAdd(query) {
+  /** Done with the field. After Enter, the host may move on to its next one. */
+  function leave(byKey) {
+    const here = document.activeElement === input
+    input.blur()
+    if (here && byKey && onEnter) onEnter()
+  }
+
+  function startAdd(query, byKey) {
     if (inflight) return
-    inflight = addSchool(query).finally(() => { inflight = null })
+    inflight = addSchool(query, byKey).finally(() => { inflight = null })
   }
 
   // Enter with no row highlighted (the combobox handles that case first) picks
@@ -93,14 +102,15 @@ export function createSchoolPicker({ inputClass = 'adv-roster-input', approveNew
   input.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return
     e.preventDefault()
+    if (e.repeat) return // still held down from the field before
     const typed = input.value.trim()
     const known = !typed || typed === selected?.name || schools.some(s => s.normalized === normalizeName(typed))
     if (known) {
-      input.blur()
+      leave(true)
       return
     }
     combo.close()
-    startAdd(typed)
+    startAdd(typed, true)
   })
 
   async function addApproved(query) {
@@ -108,7 +118,7 @@ export function createSchoolPicker({ inputClass = 'adv-roster-input', approveNew
     return { schoolId: school.id, status: school.status, name: school.name }
   }
 
-  async function addSchool(query) {
+  async function addSchool(query, byKey) {
     if (!isClean(query)) {
       setNote("That name isn't allowed. Try another.", 'error')
       input.value = query
@@ -126,11 +136,12 @@ export function createSchoolPicker({ inputClass = 'adv-roster-input', approveNew
       const approved = res.status === 'approved'
       setSelected({ id: res.schoolId, name: res.name, pending: !approved })
       if (approved) await refresh()
+      leave(byKey)
     } catch (err) {
       console.error('add school failed', err)
       setNote('Could not add that school. Try again.', 'error')
+      input.blur()
     }
-    input.blur()
   }
 
   input.addEventListener('focus', () => input.select())
@@ -252,5 +263,6 @@ export function createSchoolPicker({ inputClass = 'adv-roster-input', approveNew
       setSelected(null)
     },
     refresh,
+    focus: combo.focus,
   }
 }

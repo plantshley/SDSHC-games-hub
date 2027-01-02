@@ -8,6 +8,7 @@
  */
 
 import { escapeHtml } from './player-identity.js'
+import { onBackdropClick } from './tap.js'
 
 const MAX_LISTED = 8
 
@@ -64,7 +65,7 @@ export function confirmDialog({ title, body = '', items = [], confirmLabel, dang
     }
     overlay.querySelector('[data-act="cancel"]').addEventListener('click', cancel)
     overlay.querySelector('[data-act="confirm"]').addEventListener('click', () => finish(true))
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) cancel() })
+    onBackdropClick(overlay, cancel)
     window.addEventListener('keydown', onKey, true)
     // An idle reset or browser Back while it is open counts as Cancel.
     window.addEventListener('hashchange', cancel)

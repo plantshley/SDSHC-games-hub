@@ -53,3 +53,16 @@ export function onTap(el, handler) {
 
   return el
 }
+
+/**
+ * Close a popup when its backdrop is clicked. A drag that starts on the card
+ * (selecting text) and ends on the backdrop also clicks the backdrop, so the
+ * press has to start there too.
+ */
+export function onBackdropClick(overlay, handler) {
+  let pressed = null
+  overlay.addEventListener('pointerdown', (e) => { pressed = e.target })
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay && pressed === overlay) handler()
+  })
+}

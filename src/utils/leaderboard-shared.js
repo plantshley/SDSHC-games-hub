@@ -156,12 +156,18 @@ export function dayEventIds(events, eventId) {
  * in the Day is approved. Teams come back in the order they were added. An
  * event with no session is a Day of one, so it just gets its own roster.
  *
- * `removed` marks an approved team taken off the roster screen on a device
- * (takeOffRoster). It stays approved, so its scores still count and it can be
- * picked again. Adding it again appends a second, unmarked entry, which puts
- * it back on; the approval still comes from the marked one.
+ * `removed` marks a team taken off the roster screen on a device
+ * (takeOffRoster). An approved one stays listed here, so its scores still
+ * count and it can be picked again. One awaiting approval is left out. Adding
+ * it again appends a second, unmarked entry, which puts it back on; the
+ * approval still comes from the marked one.
  */
 export function dayRoster(events, eventId) {
+  return mergeDayRoster(events, eventId).filter(r => !isWithdrawnMark(r))
+}
+
+/** dayRoster plus the teams taken off before anyone approved them. */
+export function mergeDayRoster(events, eventId) {
   const ids = new Set(dayEventIds(events, eventId))
   const byTeam = new Map()
   for (const ev of events || []) {
@@ -188,7 +194,49 @@ export function dayRoster(events, eventId) {
 export function takeOffRoster(roster, teamId, approved) {
   const others = roster.filter(r => r.teamId !== teamId)
   const entry = roster.find(r => r.teamId === teamId)
-  return approved && entry ? [...others, { ...entry, status: 'approved', removed: true }] : others
+  return entry ? [...others, { ...entry, status: approved ? 'approved' : 'pending', removed: true }] : others
+}
+
+/**
+ * Teams added on a roster screen and taken off again before any approval. A
+ * device can't delete a team (firestore.rules), so its roster entry marks it,
+ * and admin leaves these out of its lists. Adding the name again brings the
+ * team back.
+ */
+export function withdrawnTeamIds(teams, events) {
+  const listed = new Set()
+  const withdrawn = new Set()
+  for (const ev of events || []) {
+    for (const r of ev.roster || []) (isWithdrawnMark(r) ? withdrawn : listed).add(r.teamId)
+  }
+  return (teams || [])
+    .filter(t => t.status === 'pending' && withdrawn.has(t.id) && !listed.has(t.id))
+    .map(t => t.id)
+}
+
+/** True for the mark takeOffRoster leaves on a team nobody had approved. */
+export function isWithdrawnMark(r) {
+  return !!r.removed && r.status !== 'approved'
+}
+
+/**
+ * What a team takes from the one merged into it: a school if it has none, and,
+ * if it was withdrawn, the status and colors of the team admin could see.
+ */
+export function survivorPatch(from, to, events) {
+  const patch = !to.schoolId && from.schoolId ? { schoolId: from.schoolId } : {}
+  if (withdrawnTeamIds([to], events).length) {
+    for (const k of ['status', 'color1', 'color2', 'colorsPicked']) if (from[k] !== undefined) patch[k] = from[k]
+  }
+  return patch
+}
+
+/** The withdrawn teams only `ev` marks: deleting it would bring them back. */
+export function withdrawnFrom(ev, teams, events) {
+  const marked = (e) => (e?.roster || []).map(r => r.teamId)
+  const elsewhere = new Set(events.filter(e => e.id !== ev?.id).flatMap(marked))
+  const here = new Set(marked(ev))
+  return withdrawnTeamIds(teams, events).filter(id => here.has(id) && !elsewhere.has(id))
 }
 
 /** Ids of teams approved for `eventId` (any session of its Day). */
